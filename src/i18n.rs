@@ -1,0 +1,118 @@
+use std::{collections::HashMap, fs, io, path::PathBuf};
+use windows::Win32::Globalization::GetUserDefaultUILanguage;
+
+pub struct Locale {
+    pub code: String,
+    strings: HashMap<String, String>,
+}
+
+impl Locale {
+    pub fn load(code: &str) -> io::Result<Self> {
+        let path = locale_directory()?.join(format!("{code}.json"));
+        let content = fs::read_to_string(path)?;
+        let strings = parse_flat_json(&content)?;
+        Ok(Self { code: code.to_owned(), strings })
+    }
+
+    pub fn text(&self, key: &str) -> &str {
+        self.strings.get(key).map(String::as_str).unwrap_or(key)
+    }
+
+    pub fn system_code() -> &'static str {
+        let language = unsafe { GetUserDefaultUILanguage() };
+        match language & 0x03ff {
+            0x01 => "ar",
+            0x04 => "zh",
+            0x07 => "de",
+            0x0a => "es",
+            0x0c => "fr",
+            0x11 => "ja",
+            0x12 => "ko",
+            0x19 => "ru",
+            0x1f => "tr",
+            0x20 => "ur",
+            0x39 => "hi",
+            0x29 => "fa",
+            _ => "en",
+        }
+    }
+
+    pub fn is_rtl(&self) -> bool {
+        matches!(self.code.as_str(), "ar" | "fa" | "ur" | "he")
+    }
+}
+
+fn locale_directory() -> io::Result<PathBuf> {
+    let executable = std::env::current_exe()?;
+    let directory = executable.parent().ok_or_else(|| {
+        io::Error::new(io::ErrorKind::NotFound, "application directory is unavailable")
+    })?;
+    Ok(directory.join("locales"))
+}
+
+fn parse_flat_json(source: &str) -> io::Result<HashMap<String, String>> {
+    let mut result = HashMap::new();
+    let mut chars = source.chars().peekable();
+    loop {
+        skip_space_and_commas(&mut chars);
+        match chars.peek() {
+            None => break,
+            Some('"') => {
+                let key = parse_json_string(&mut chars)?;
+                skip_space_and_commas(&mut chars);
+                if chars.next() != Some(':') {
+                    return Err(invalid_locale());
+                }
+                skip_space_and_commas(&mut chars);
+                let value = parse_json_string(&mut chars)?;
+                result.insert(key, value);
+            }
+            Some('}') => {
+                chars.next();
+                skip_space_and_commas(&mut chars);
+                if chars.peek().is_some() {
+                    return Err(invalid_locale());
+                }
+                break;
+            }
+            Some('{') => {
+                chars.next();
+            }
+            _ => return Err(invalid_locale()),
+        }
+    }
+    Ok(result)
+}
+
+fn skip_space_and_commas(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    while matches!(chars.peek(), Some(ch) if ch.is_whitespace() || *ch == ',') {
+        chars.next();
+    }
+}
+
+fn parse_json_string(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> io::Result<String> {
+    if chars.next() != Some('"') {
+        return Err(invalid_locale());
+    }
+    let mut value = String::new();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '"' => return Ok(value),
+            '\\' => match chars.next().ok_or_else(invalid_locale)? {
+                '"' => value.push('"'),
+                '\\' => value.push('\\'),
+                'n' => value.push('\n'),
+                'r' => value.push('\r'),
+                't' => value.push('\t'),
+                _ => return Err(invalid_locale()),
+            },
+            ch if ch.is_control() => return Err(invalid_locale()),
+            ch => value.push(ch),
+        }
+    }
+    Err(invalid_locale())
+}
+
+fn invalid_locale() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "locale JSON is invalid or unsupported")
+}
