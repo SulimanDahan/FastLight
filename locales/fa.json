@@ -1,0 +1,20 @@
+{
+  "window_title": "Fast Light - جستجوی فوری فایل‌ها",
+  "search_hint": "جستجوی فایل‌ها",
+  "searching": "در حال نمایه‌سازی درایوهای NTFS...",
+  "results": "نتایج",
+  "open": "باز کردن",
+  "open_location": "باز کردن محل فایل",
+  "copy_path": "کپی مسیر",
+  "delete": "حذف",
+  "settings": "تنظیمات",
+  "language": "زبان",
+  "hotkey": "میانبر سراسری",
+  "hotkey_conflict": "این میانبر در حال استفاده است. میانبر دیگری انتخاب کنید.",
+  "about": "درباره Fast Light",
+  "exit": "خروج",
+  "follow_system_language": "پیروی از زبان سیستم",
+  "start_with_windows": "شروع همراه ویندوز",
+  "start_minimized": "شروع در سینی سیستم",
+  "app_name": "Fast Light"
+}

@@ -1,0 +1,20 @@
+{
+  "window_title": "Fast Light - फ़ाइलें तुरंत खोजें",
+  "search_hint": "फ़ाइलें खोजें",
+  "searching": "NTFS वॉल्यूम अनुक्रमित हो रहे हैं...",
+  "results": "परिणाम",
+  "open": "खोलें",
+  "open_location": "फ़ाइल स्थान खोलें",
+  "copy_path": "पथ कॉपी करें",
+  "delete": "हटाएँ",
+  "settings": "सेटिंग",
+  "language": "भाषा",
+  "hotkey": "वैश्विक शॉर्टकट",
+  "hotkey_conflict": "यह शॉर्टकट पहले से उपयोग में है। दूसरा चुनें।",
+  "about": "Fast Light के बारे में",
+  "exit": "बाहर निकलें",
+  "follow_system_language": "सिस्टम भाषा का अनुसरण करें",
+  "start_with_windows": "Windows के साथ शुरू करें",
+  "start_minimized": "ट्रे में छोटा करके शुरू करें",
+  "app_name": "Fast Light"
+}

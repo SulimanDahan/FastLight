@@ -1,0 +1,111 @@
+use std::{fs, io, path::PathBuf};
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub language: String,
+    pub follow_system_language: bool,
+    pub hotkey: String,
+    pub start_with_windows: bool,
+    pub start_minimized: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            language: String::new(),
+            follow_system_language: true,
+            hotkey: "Alt+Space".to_owned(),
+            start_with_windows: false,
+            start_minimized: true,
+        }
+    }
+}
+
+impl Config {
+    fn path() -> io::Result<PathBuf> {
+        let base = std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "APPDATA is not available"))?;
+        let directory = base.join("FastLight");
+        fs::create_dir_all(&directory)?;
+        Ok(directory.join("config.json"))
+    }
+
+    pub fn load() -> io::Result<Self> {
+        let path = Self::path()?;
+        let text = match fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(error) => return Err(error),
+        };
+        Ok(Self {
+            language: json_string(&text, "language").unwrap_or_default(),
+            follow_system_language: json_bool(&text, "followSystemLanguage").unwrap_or(true),
+            hotkey: json_string(&text, "hotkey").unwrap_or_else(|| "Alt+Space".to_owned()),
+            start_with_windows: json_bool(&text, "startWithWindows").unwrap_or(false),
+            start_minimized: json_bool(&text, "startMinimizedToTray").unwrap_or(true),
+        })
+    }
+
+    pub fn save(&self) -> io::Result<()> {
+        let path = Self::path()?;
+        let language = escape_json(&self.language);
+        let hotkey = escape_json(&self.hotkey);
+        let content = format!(
+            "{{\n  \"language\": \"{language}\",\n  \"followSystemLanguage\": {},\n  \"hotkey\": \"{hotkey}\",\n  \"startWithWindows\": {},\n  \"startMinimizedToTray\": {}\n}}\n",
+            self.follow_system_language, self.start_with_windows, self.start_minimized
+        );
+        fs::write(path, content)
+    }
+}
+
+fn json_string(source: &str, key: &str) -> Option<String> {
+    let key = format!("\"{key}\"");
+    let mut rest = source.get(source.find(&key)? + key.len()..)?.trim_start();
+    rest = rest.strip_prefix(':')?.trim_start();
+    let mut chars = rest.strip_prefix('"')?.chars();
+    let mut value = String::new();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '"' => return Some(value),
+            '\\' => match chars.next()? {
+                '"' => value.push('"'),
+                '\\' => value.push('\\'),
+                'n' => value.push('\n'),
+                'r' => value.push('\r'),
+                't' => value.push('\t'),
+                _ => return None,
+            },
+            ch => value.push(ch),
+        }
+    }
+    None
+}
+
+fn json_bool(source: &str, key: &str) -> Option<bool> {
+    let key = format!("\"{key}\"");
+    let mut rest = source.get(source.find(&key)? + key.len()..)?.trim_start();
+    rest = rest.strip_prefix(':')?.trim_start();
+    if rest.starts_with("true") {
+        Some(true)
+    } else if rest.starts_with("false") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+fn escape_json(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            ch => out.push(ch),
+        }
+    }
+    out
+}

@@ -1,0 +1,20 @@
+{
+  "window_title": "Fast Light - 即时搜索文件",
+  "search_hint": "搜索文件",
+  "searching": "正在索引 NTFS 卷...",
+  "results": "搜索结果",
+  "open": "打开",
+  "open_location": "打开文件位置",
+  "copy_path": "复制路径",
+  "delete": "删除",
+  "settings": "设置",
+  "language": "语言",
+  "hotkey": "全局快捷键",
+  "hotkey_conflict": "此快捷键已被占用，请选择其他快捷键。",
+  "about": "关于 Fast Light",
+  "exit": "退出",
+  "follow_system_language": "跟随系统语言",
+  "start_with_windows": "随 Windows 启动",
+  "start_minimized": "启动时最小化到托盘",
+  "app_name": "Fast Light"
+}

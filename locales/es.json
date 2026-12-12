@@ -1,0 +1,20 @@
+{
+  "window_title": "Fast Light - Busca archivos al instante",
+  "search_hint": "Buscar archivos",
+  "searching": "Indexando volúmenes NTFS...",
+  "results": "Resultados",
+  "open": "Abrir",
+  "open_location": "Abrir ubicación",
+  "copy_path": "Copiar ruta",
+  "delete": "Eliminar",
+  "settings": "Configuración",
+  "language": "Idioma",
+  "hotkey": "Atajo global",
+  "hotkey_conflict": "Este atajo ya está en uso. Elige otro.",
+  "about": "Acerca de Fast Light",
+  "exit": "Salir",
+  "follow_system_language": "Seguir el idioma del sistema",
+  "start_with_windows": "Iniciar con Windows",
+  "start_minimized": "Iniciar minimizado en la bandeja",
+  "app_name": "Fast Light"
+}

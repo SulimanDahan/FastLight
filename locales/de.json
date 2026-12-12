@@ -1,0 +1,20 @@
+{
+  "window_title": "Fast Light - Dateien sofort suchen",
+  "search_hint": "Dateien suchen",
+  "searching": "NTFS-Laufwerke werden indiziert...",
+  "results": "Ergebnisse",
+  "open": "Öffnen",
+  "open_location": "Dateispeicherort öffnen",
+  "copy_path": "Pfad kopieren",
+  "delete": "Löschen",
+  "settings": "Einstellungen",
+  "language": "Sprache",
+  "hotkey": "Globaler Tastaturbefehl",
+  "hotkey_conflict": "Dieser Tastaturbefehl wird bereits verwendet. Wählen Sie einen anderen.",
+  "about": "Über Fast Light",
+  "exit": "Beenden",
+  "follow_system_language": "Systemsprache verwenden",
+  "start_with_windows": "Mit Windows starten",
+  "start_minimized": "Minimiert im Infobereich starten",
+  "app_name": "Fast Light"
+}

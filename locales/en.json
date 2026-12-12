@@ -1,0 +1,20 @@
+{
+  "window_title": "Fast Light - Search Files Instantly",
+  "search_hint": "Search files",
+  "searching": "Indexing NTFS volumes...",
+  "results": "Results",
+  "open": "Open",
+  "open_location": "Open Location",
+  "copy_path": "Copy Path",
+  "delete": "Delete",
+  "settings": "Settings",
+  "language": "Language",
+  "hotkey": "Global hotkey",
+  "hotkey_conflict": "This hotkey is already in use. Choose another hotkey.",
+  "about": "About Fast Light",
+  "exit": "Exit",
+  "follow_system_language": "Follow System Language",
+  "start_with_windows": "Start with Windows",
+  "start_minimized": "Start Minimized to Tray",
+  "app_name": "Fast Light"
+}

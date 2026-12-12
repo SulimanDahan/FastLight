@@ -1,0 +1,20 @@
+{
+  "window_title": "Fast Light - البحث عن الملفات فوراً",
+  "search_hint": "ابحث عن الملفات",
+  "searching": "جارٍ فهرسة وحدات NTFS...",
+  "results": "النتائج",
+  "open": "فتح",
+  "open_location": "فتح موقع الملف",
+  "copy_path": "نسخ المسار",
+  "delete": "حذف",
+  "settings": "الإعدادات",
+  "language": "اللغة",
+  "hotkey": "اختصار عام",
+  "hotkey_conflict": "هذا الاختصار مستخدم بالفعل. اختر اختصاراً آخر.",
+  "about": "حول Fast Light",
+  "exit": "خروج",
+  "follow_system_language": "اتباع لغة النظام",
+  "start_with_windows": "التشغيل مع Windows",
+  "start_minimized": "البدء في علبة النظام",
+  "app_name": "Fast Light"
+}

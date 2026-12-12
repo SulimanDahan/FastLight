@@ -1,0 +1,20 @@
+{
+  "window_title": "Fast Light — мгновенный поиск файлов",
+  "search_hint": "Поиск файлов",
+  "searching": "Индексация томов NTFS...",
+  "results": "Результаты",
+  "open": "Открыть",
+  "open_location": "Открыть расположение",
+  "copy_path": "Копировать путь",
+  "delete": "Удалить",
+  "settings": "Настройки",
+  "language": "Язык",
+  "hotkey": "Глобальная клавиша",
+  "hotkey_conflict": "Эта клавиша уже используется. Выберите другую.",
+  "about": "О программе Fast Light",
+  "exit": "Выход",
+  "follow_system_language": "Использовать язык системы",
+  "start_with_windows": "Запускать вместе с Windows",
+  "start_minimized": "Запускать свёрнутым в область уведомлений",
+  "app_name": "Fast Light"
+}

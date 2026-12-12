@@ -1,0 +1,20 @@
+{
+  "window_title": "Fast Light - Dosyaları Anında Ara",
+  "search_hint": "Dosyaları ara",
+  "searching": "NTFS birimleri dizinleniyor...",
+  "results": "Sonuçlar",
+  "open": "Aç",
+  "open_location": "Dosya konumunu aç",
+  "copy_path": "Yolu kopyala",
+  "delete": "Sil",
+  "settings": "Ayarlar",
+  "language": "Dil",
+  "hotkey": "Genel kısayol",
+  "hotkey_conflict": "Bu kısayol kullanımda. Başka bir kısayol seçin.",
+  "about": "Fast Light hakkında",
+  "exit": "Çıkış",
+  "follow_system_language": "Sistem dilini izle",
+  "start_with_windows": "Windows ile başlat",
+  "start_minimized": "Sistem tepsisinde küçültülmüş başlat",
+  "app_name": "Fast Light"
+}
