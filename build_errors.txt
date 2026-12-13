@@ -1,0 +1,1233 @@
+Run cargo build --release
+    Updating crates.io index
+     Locking 22 packages to highest compatible versions
+      Adding windows v0.58.0 (available: v0.101.0)
+ Downloading crates ...
+  Downloaded crossbeam-channel v0.5.17
+  Downloaded windows-targets v0.52.6
+  Downloaded unicode-ident v1.0.27
+  Downloaded windows-implement v0.58.0
+  Downloaded windows-interface v0.58.0
+  Downloaded windows-strings v0.1.0
+  Downloaded proc-macro2 v1.0.107
+  Downloaded quote v1.0.47
+  Downloaded syn v2.0.119
+  Downloaded crossbeam-utils v0.8.23
+  Downloaded windows-result v0.2.0
+  Downloaded windows_x86_64_msvc v0.52.6
+  Downloaded windows-core v0.58.0
+  Downloaded fst v0.4.7
+  Downloaded windows v0.58.0
+   Compiling proc-macro2 v1.0.107
+   Compiling windows_x86_64_msvc v0.52.6
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling crossbeam-utils v0.8.23
+   Compiling fst v0.4.7
+   Compiling windows-targets v0.52.6
+   Compiling windows-result v0.2.0
+   Compiling windows-strings v0.1.0
+   Compiling crossbeam-channel v0.5.17
+   Compiling syn v2.0.119
+   Compiling windows-interface v0.58.0
+   Compiling windows-implement v0.58.0
+   Compiling windows-core v0.58.0
+   Compiling windows v0.58.0
+   Compiling fast-light v0.1.0 (D:\a\FastLight\FastLight)
+error[E0432]: unresolved import `windows::Win32::Storage::FileSystem::CreateFileW`
+   --> src\mft.rs:7:31
+    |
+  7 |         Storage::FileSystem::{CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING},
+    |                               ^^^^^^^^^^^ no `CreateFileW` in `Win32::Storage::FileSystem`
+    |
+note: found an item that was configured out
+   --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\Storage\FileSystem\mod.rs:434:15
+    |
+432 | #[cfg(feature = "Win32_Security")]
+    |       -------------------------- the item is gated behind the `Win32_Security` feature
+433 | #[inline]
+434 | pub unsafe fn CreateFileW<P0, P1>(lpfilename: P0, dwdesiredaccess: u32, dwsharemode: FILE_SHARE_MODE, lpsecurityattributes: Option<...
+    |               ^^^^^^^^^^^
+
+error[E0432]: unresolved import `windows::Win32::Foundation::HBRUSH`
+  --> src\ui.rs:12:33
+   |
+12 |         Foundation::{HINSTANCE, HBRUSH, HWND, LPARAM, LRESULT, WPARAM},
+   |                                 ^^^^^^ no `HBRUSH` in `Win32::Foundation`
+
+error[E0425]: cannot find value `VK_RETURN` in this scope
+  --> src\ui.rs:74:50
+   |
+74 |             } else if message.wParam.0 as u32 == VK_RETURN.0 as u32 {
+   |                                                  ^^^^^^^^^ not found in this scope
+
+error[E0422]: cannot find struct, variant or union type `WNDCLASSW` in this scope
+  --> src\ui.rs:89:24
+   |
+89 |     let window_class = WNDCLASSW {
+   |                        ^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find value `COLOR_WINDOW` in this scope
+  --> src\ui.rs:94:32
+   |
+94 |         hbrBackground: HBRUSH((COLOR_WINDOW.0 + 1) as *mut _),
+   |                                ^^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find value `EM_SETSEL` in this scope
+    --> src\ui.rs:271:50
+     |
+ 271 |                     let _ = SendMessageW(search, EM_SETSEL, WPARAM(0), LPARAM(-1));
+     |                                                  ^^^^^^^^^ not found in this scope
+     |
+note: similarly named constant `LB_SETSEL` defined here
+    --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:4136:1
+     |
+4136 | pub const LB_SETSEL: u32 = 389u32;
+     | ^^^^^^^^^^^^^^^^^^^^^^^^
+help: a constant with a similar name exists
+     |
+ 271 -                     let _ = SendMessageW(search, EM_SETSEL, WPARAM(0), LPARAM(-1));
+ 271 +                     let _ = SendMessageW(search, LB_SETSEL, WPARAM(0), LPARAM(-1));
+     |
+
+error[E0277]: `*mut c_void` cannot be sent between threads safely
+     --> src\ui.rs:42:13
+      |
+   42 | static APP: OnceLock<Mutex<AppState>> = OnceLock::new();
+      |             ^^^^^^^^^^^^^^^^^^^^^^^^^ `*mut c_void` cannot be sent between threads safely
+      |
+      = help: within `AppState`, the trait `Send` is not implemented for `*mut c_void`
+note: required because it appears within the type `HWND`
+     --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\Foundation\mod.rs:10866:12
+      |
+10866 | pub struct HWND(pub *mut core::ffi::c_void);
+      |            ^^^^
+note: required because it appears within the type `Option<HWND>`
+     --> /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\option.rs:598:9
+note: required because it appears within the type `AppState`
+     --> src\ui.rs:27:5
+      |
+   26 | struct AppState {
+   27 |     search: Option<HWND>,
+      |     ^^^^^^^^^^^^^^^^^^^^ required by this field
+   28 |     results: Option<HWND>,
+      |     ^^^^^^^^^^^^^^^^^^^^^ required by this field
+      = note: required for `std::sync::Mutex<AppState>` to implement `Sync`
+      = note: 1 redundant requirement hidden
+      = note: required for `OnceLock<std::sync::Mutex<AppState>>` to implement `Sync`
+      = note: shared static variables must have a type that implements `Sync`
+
+error[E0277]: `*mut c_void` cannot be shared between threads safely
+     --> src\ui.rs:43:21
+      |
+   43 | static MAIN_WINDOW: OnceLock<HWND> = OnceLock::new();
+      |                     ^^^^^^^^^^^^^^ `*mut c_void` cannot be shared between threads safely
+      |
+      = help: within `HWND`, the trait `Sync` is not implemented for `*mut c_void`
+note: required because it appears within the type `HWND`
+     --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\Foundation\mod.rs:10866:12
+      |
+10866 | pub struct HWND(pub *mut core::ffi::c_void);
+      |            ^^^^
+      = note: required for `OnceLock<HWND>` to implement `Sync`
+      = note: shared static variables must have a type that implements `Sync`
+
+error[E0277]: `*mut c_void` cannot be sent between threads safely
+     --> src\ui.rs:43:21
+      |
+   43 | static MAIN_WINDOW: OnceLock<HWND> = OnceLock::new();
+      |                     ^^^^^^^^^^^^^^ `*mut c_void` cannot be sent between threads safely
+      |
+      = help: within `HWND`, the trait `Send` is not implemented for `*mut c_void`
+note: required because it appears within the type `HWND`
+     --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\Foundation\mod.rs:10866:12
+      |
+10866 | pub struct HWND(pub *mut core::ffi::c_void);
+      |            ^^^^
+      = note: required for `OnceLock<HWND>` to implement `Sync`
+      = note: shared static variables must have a type that implements `Sync`
+
+error[E0599]: no method named `starts_with` found for struct `fst::automaton::Str<'a>` in the current scope
+  --> src\search.rs:65:46
+   |
+65 |             let automaton = Str::new(&query).starts_with();
+   |                                              ^^^^^^^^^^^ method not found in `fst::automaton::Str<'_>`
+   |
+  ::: C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\fst-0.4.7\src\automaton\mod.rs:78:8
+   |
+78 |     fn starts_with(self) -> StartsWith<Self>
+   |        ----------- the method is available for `fst::automaton::Str<'_>` here
+   |
+   = help: items from traits can only be used if the trait is in scope
+help: trait `Automaton` which provides `starts_with` is implemented but not in scope; perhaps you want to import it
+   |
+ 1 + use fst::Automaton;
+   |
+
+error[E0425]: cannot find function, tuple struct or tuple variant `RegisterClassW` in this scope
+    --> src\ui.rs:97:17
+     |
+  97 |     if unsafe { RegisterClassW(&window_class) } == 0 {
+     |                 ^^^^^^^^^^^^^^ not found in this scope
+     |
+note: similarly named function `UnregisterClassW` defined here
+    --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:3257:1
+     |
+3257 | / pub unsafe fn UnregisterClassW<P0, P1>(lpclassname: P0, hinstance: P1) -> windows_core::Result<()>
+3258 | | where
+3259 | |     P0: windows_core::Param<windows_core::PCWSTR>,
+3260 | |     P1: windows_core::Param<super::super::Foundation::HINSTANCE>,
+     | |_________________________________________________________________^
+help: a function with a similar name exists
+     |
+  97 -     if unsafe { RegisterClassW(&window_class) } == 0 {
+  97 +     if unsafe { UnregisterClassW(&window_class) } == 0 {
+     |
+
+error[E0271]: type mismatch resolving `<Option<HINSTANCE> as TypeKind>::TypeKind == CopyType`
+   --> src\ui.rs:121:13
+    |
+110 |         CreateWindowExW(
+    |         --------------- required by a bound introduced by this call
+...
+121 |             Some(instance),
+    |             ^^^^^^^^^^^^^^ expected `CopyType`, found `InterfaceType`
+    |
+    = note: required for `Option<HINSTANCE>` to implement `Param<HINSTANCE, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::CreateWindowExW`
+   --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:544:9
+    |
+538 | pub unsafe fn CreateWindowExW<P0, P1, P2, P3, P4>(dwexstyle: WINDOW_EX_STYLE, lpclassname: P0, lpwindowname: P1, dwstyle: WINDOW_ST...
+...
+544 |     P4: windows_core::Param<super::super::Foundation::HINSTANCE>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `CreateWindowExW`
+
+error[E0277]: the trait bound `Option<HINSTANCE>: Param<HINSTANCE, windows::windows_core::CopyType>` is not satisfied
+     --> src\ui.rs:121:13
+      |
+  110 |         CreateWindowExW(
+      |         --------------- required by a bound introduced by this call
+...
+  121 |             Some(instance),
+      |             ^^^^^^^^^^^^^^ the trait `windows::windows_core::imp::CanInto<HINSTANCE>` is not implemented for `Option<HINSTANCE>`
+      |
+help: the trait `windows::windows_core::imp::CanInto<HINSTANCE>` is implemented for `HMODULE`
+     --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\Foundation\mod.rs:10794:1
+      |
+10794 | impl windows_core::imp::CanInto<HINSTANCE> for HMODULE {}
+      | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      = note: required for `Option<HINSTANCE>` to implement `Param<HINSTANCE, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::CreateWindowExW`
+     --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:544:9
+      |
+  538 | pub unsafe fn CreateWindowExW<P0, P1, P2, P3, P4>(dwexstyle: WINDOW_EX_STYLE, lpclassname: P0, lpwindowname: P1, dwstyle: WINDOW_...
+...
+  544 |     P4: windows_core::Param<super::super::Foundation::HINSTANCE>,
+      |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `CreateWindowExW`
+
+error[E0277]: the trait bound `Option<HINSTANCE>: Param<HINSTANCE, windows::windows_core::CopyType>` is not satisfied
+   --> src\ui.rs:121:13
+    |
+110 |         CreateWindowExW(
+    |         --------------- required by a bound introduced by this call
+...
+121 |             Some(instance),
+    |             ^^^^^^^^^^^^^^ the trait `Interface` is not implemented for `Option<HINSTANCE>`
+    |
+    = help: the following other types implement trait `Interface`:
+              IACList
+              IACList2
+              IAccessibilityDockingService
+              IAccessibilityDockingServiceCallback
+              IAccessibleObject
+              IActionProgress
+              IActionProgressDialog
+              IAppActivationUIInfo
+            and 376 others
+    = note: required for `Option<HINSTANCE>` to implement `windows::windows_core::TypeKind`
+    = note: required for `Option<HINSTANCE>` to implement `Param<HINSTANCE, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::CreateWindowExW`
+   --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:544:9
+    |
+538 | pub unsafe fn CreateWindowExW<P0, P1, P2, P3, P4>(dwexstyle: WINDOW_EX_STYLE, lpclassname: P0, lpwindowname: P1, dwstyle: WINDOW_ST...
+...
+544 |     P4: windows_core::Param<super::super::Foundation::HINSTANCE>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `CreateWindowExW`
+
+error[E0609]: no field `0` on type `Result<HWND, windows::windows_core::Error>`
+   --> src\ui.rs:125:13
+    |
+125 |     if hwnd.0 == 0 {
+    |             ^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+125 |     if hwnd.unwrap().0 == 0 {
+    |             +++++++++
+
+error[E0308]: mismatched types
+   --> src\ui.rs:128:19
+    |
+128 |     center_window(hwnd);
+    |     ------------- ^^^^ expected `HWND`, found `Result<HWND, Error>`
+    |     |
+    |     arguments to this function are incorrect
+    |
+    = note: expected struct `HWND`
+                 found enum `Result<HWND, windows::windows_core::Error>`
+note: function defined here
+   --> src\ui.rs:301:4
+    |
+301 | fn center_window(hwnd: HWND) {
+    |    ^^^^^^^^^^^^^ ----------
+help: use the `?` operator to extract the `Result<HWND, windows::windows_core::Error>` value, propagating a `Result::Err` value to the caller
+    |
+128 |     center_window(hwnd?);
+    |                       +
+
+error[E0425]: cannot find function, tuple struct or tuple variant `RegisterHotKey` in this scope
+   --> src\ui.rs:130:12
+    |
+130 |         if RegisterHotKey(Some(hwnd), HOTKEY_PRIMARY, MOD_ALT, VK_SPACE.0 as u32).is_err() {
+    |            ^^^^^^^^^^^^^^ not found in this scope
+
+error[E0271]: type mismatch resolving `<Option<Result<HWND, Error>> as TypeKind>::TypeKind == CopyType`
+    --> src\ui.rs:133:33
+     |
+ 133 |             let _ = MessageBoxW(Some(hwnd), PCWSTR(message.as_ptr()), PCWSTR(app_name.as_ptr()), MB_OK | MB_ICONWARNING);
+     |                     ----------- ^^^^^^^^^^ expected `CopyType`, found `InterfaceType`
+     |                     |
+     |                     required by a bound introduced by this call
+     |
+     = note: required for `Option<Result<HWND, windows::windows_core::Error>>` to implement `Param<HWND, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::MessageBoxW`
+    --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:2123:9
+     |
+2121 | pub unsafe fn MessageBoxW<P0, P1, P2>(hwnd: P0, lptext: P1, lpcaption: P2, utype: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT
+2122 | where
+2123 |     P0: windows_core::Param<super::super::Foundation::HWND>,
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `MessageBoxW`
+
+error[E0277]: the trait bound `Option<Result<HWND, Error>>: Param<HWND, CopyType>` is not satisfied
+    --> src\ui.rs:133:33
+     |
+ 133 |             let _ = MessageBoxW(Some(hwnd), PCWSTR(message.as_ptr()), PCWSTR(app_name.as_ptr()), MB_OK | MB_ICONWARNING);
+     |                     ----------- ^^^^^^^^^^ the trait `windows::windows_core::imp::CanInto<HWND>` is not implemented for `Option<Result<HWND, windows::windows_core::Error>>`
+     |                     |
+     |                     required by a bound introduced by this call
+     |
+     = help: the following other types implement trait `windows::windows_core::imp::CanInto<T>`:
+               `HCURSOR` implements `windows::windows_core::imp::CanInto<HICON>`
+               `HINSTANCE` implements `windows::windows_core::imp::CanInto<HMODULE>`
+               `HMODULE` implements `windows::windows_core::imp::CanInto<HINSTANCE>`
+               `HWND` implements `windows::windows_core::imp::CanInto<HANDLE>`
+               `IACList` implements `windows::windows_core::imp::CanInto<IUnknown>`
+               `IACList2` implements `windows::windows_core::imp::CanInto<IACList>`
+               `IACList2` implements `windows::windows_core::imp::CanInto<IUnknown>`
+               `IAccessibilityDockingService` implements `windows::windows_core::imp::CanInto<IUnknown>`
+             and 448 others
+     = note: required for `Option<Result<HWND, windows::windows_core::Error>>` to implement `Param<HWND, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::MessageBoxW`
+    --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:2123:9
+     |
+2121 | pub unsafe fn MessageBoxW<P0, P1, P2>(hwnd: P0, lptext: P1, lpcaption: P2, utype: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT
+2122 | where
+2123 |     P0: windows_core::Param<super::super::Foundation::HWND>,
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `MessageBoxW`
+     = note: the full name for the type has been written to 'D:\a\FastLight\FastLight\target\release\build\fast-light/50f5d992103d8b82\out\FastLight.long-type-4941640501736823306.txt'
+     = note: consider using `--verbose` to print the full type name to the console
+
+error[E0277]: the trait bound `Option<Result<HWND, Error>>: Param<HWND, CopyType>` is not satisfied
+    --> src\ui.rs:133:33
+     |
+ 133 |             let _ = MessageBoxW(Some(hwnd), PCWSTR(message.as_ptr()), PCWSTR(app_name.as_ptr()), MB_OK | MB_ICONWARNING);
+     |                     ----------- ^^^^^^^^^^ the trait `Interface` is not implemented for `Option<Result<HWND, windows::windows_core::Error>>`
+     |                     |
+     |                     required by a bound introduced by this call
+     |
+     = help: the following other types implement trait `Interface`:
+               IACList
+               IACList2
+               IAccessibilityDockingService
+               IAccessibilityDockingServiceCallback
+               IAccessibleObject
+               IActionProgress
+               IActionProgressDialog
+               IAppActivationUIInfo
+             and 376 others
+     = note: required for `Option<Result<HWND, windows::windows_core::Error>>` to implement `windows::windows_core::TypeKind`
+     = note: required for `Option<Result<HWND, windows::windows_core::Error>>` to implement `Param<HWND, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::MessageBoxW`
+    --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:2123:9
+     |
+2121 | pub unsafe fn MessageBoxW<P0, P1, P2>(hwnd: P0, lptext: P1, lpcaption: P2, utype: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT
+2122 | where
+2123 |     P0: windows_core::Param<super::super::Foundation::HWND>,
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `MessageBoxW`
+     = note: the full name for the type has been written to 'D:\a\FastLight\FastLight\target\release\build\fast-light/50f5d992103d8b82\out\FastLight.long-type-4941640501736823306.txt'
+     = note: consider using `--verbose` to print the full type name to the console
+
+error[E0425]: cannot find function, tuple struct or tuple variant `RegisterHotKey` in this scope
+   --> src\ui.rs:135:12
+    |
+135 |         if RegisterHotKey(Some(hwnd), HOTKEY_BACKUP, MOD_CONTROL | MOD_ALT, VK_F.0 as u32).is_err() {
+    |            ^^^^^^^^^^^^^^ not found in this scope
+
+error[E0271]: type mismatch resolving `<Option<Result<HWND, Error>> as TypeKind>::TypeKind == CopyType`
+    --> src\ui.rs:138:33
+     |
+ 138 |             let _ = MessageBoxW(Some(hwnd), PCWSTR(message.as_ptr()), PCWSTR(app_name.as_ptr()), MB_OK | MB_ICONWARNING);
+     |                     ----------- ^^^^^^^^^^ expected `CopyType`, found `InterfaceType`
+     |                     |
+     |                     required by a bound introduced by this call
+     |
+     = note: required for `Option<Result<HWND, windows::windows_core::Error>>` to implement `Param<HWND, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::MessageBoxW`
+    --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:2123:9
+     |
+2121 | pub unsafe fn MessageBoxW<P0, P1, P2>(hwnd: P0, lptext: P1, lpcaption: P2, utype: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT
+2122 | where
+2123 |     P0: windows_core::Param<super::super::Foundation::HWND>,
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `MessageBoxW`
+
+error[E0277]: the trait bound `Option<Result<HWND, Error>>: Param<HWND, CopyType>` is not satisfied
+    --> src\ui.rs:138:33
+     |
+ 138 |             let _ = MessageBoxW(Some(hwnd), PCWSTR(message.as_ptr()), PCWSTR(app_name.as_ptr()), MB_OK | MB_ICONWARNING);
+     |                     ----------- ^^^^^^^^^^ the trait `windows::windows_core::imp::CanInto<HWND>` is not implemented for `Option<Result<HWND, windows::windows_core::Error>>`
+     |                     |
+     |                     required by a bound introduced by this call
+     |
+     = help: the following other types implement trait `windows::windows_core::imp::CanInto<T>`:
+               `HCURSOR` implements `windows::windows_core::imp::CanInto<HICON>`
+               `HINSTANCE` implements `windows::windows_core::imp::CanInto<HMODULE>`
+               `HMODULE` implements `windows::windows_core::imp::CanInto<HINSTANCE>`
+               `HWND` implements `windows::windows_core::imp::CanInto<HANDLE>`
+               `IACList` implements `windows::windows_core::imp::CanInto<IUnknown>`
+               `IACList2` implements `windows::windows_core::imp::CanInto<IACList>`
+               `IACList2` implements `windows::windows_core::imp::CanInto<IUnknown>`
+               `IAccessibilityDockingService` implements `windows::windows_core::imp::CanInto<IUnknown>`
+             and 448 others
+     = note: required for `Option<Result<HWND, windows::windows_core::Error>>` to implement `Param<HWND, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::MessageBoxW`
+    --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:2123:9
+     |
+2121 | pub unsafe fn MessageBoxW<P0, P1, P2>(hwnd: P0, lptext: P1, lpcaption: P2, utype: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT
+2122 | where
+2123 |     P0: windows_core::Param<super::super::Foundation::HWND>,
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `MessageBoxW`
+     = note: the full name for the type has been written to 'D:\a\FastLight\FastLight\target\release\build\fast-light/50f5d992103d8b82\out\FastLight.long-type-4941640501736823306.txt'
+     = note: consider using `--verbose` to print the full type name to the console
+
+error[E0277]: the trait bound `Option<Result<HWND, Error>>: Param<HWND, CopyType>` is not satisfied
+    --> src\ui.rs:138:33
+     |
+ 138 |             let _ = MessageBoxW(Some(hwnd), PCWSTR(message.as_ptr()), PCWSTR(app_name.as_ptr()), MB_OK | MB_ICONWARNING);
+     |                     ----------- ^^^^^^^^^^ the trait `Interface` is not implemented for `Option<Result<HWND, windows::windows_core::Error>>`
+     |                     |
+     |                     required by a bound introduced by this call
+     |
+     = help: the following other types implement trait `Interface`:
+               IACList
+               IACList2
+               IAccessibilityDockingService
+               IAccessibilityDockingServiceCallback
+               IAccessibleObject
+               IActionProgress
+               IActionProgressDialog
+               IAppActivationUIInfo
+             and 376 others
+     = note: required for `Option<Result<HWND, windows::windows_core::Error>>` to implement `windows::windows_core::TypeKind`
+     = note: required for `Option<Result<HWND, windows::windows_core::Error>>` to implement `Param<HWND, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::MessageBoxW`
+    --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:2123:9
+     |
+2121 | pub unsafe fn MessageBoxW<P0, P1, P2>(hwnd: P0, lptext: P1, lpcaption: P2, utype: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT
+2122 | where
+2123 |     P0: windows_core::Param<super::super::Foundation::HWND>,
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `MessageBoxW`
+     = note: the full name for the type has been written to 'D:\a\FastLight\FastLight\target\release\build\fast-light/50f5d992103d8b82\out\FastLight.long-type-4941640501736823306.txt'
+     = note: consider using `--verbose` to print the full type name to the console
+
+error[E0271]: type mismatch resolving `<Option<Result<HWND, Error>> as TypeKind>::TypeKind == CopyType`
+    --> src\ui.rs:140:26
+     |
+ 140 |         let _ = SetTimer(Some(hwnd), 1, 150, None);
+     |                 -------- ^^^^^^^^^^ expected `CopyType`, found `InterfaceType`
+     |                 |
+     |                 required by a bound introduced by this call
+     |
+     = note: required for `Option<Result<HWND, windows::windows_core::Error>>` to implement `Param<HWND, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::SetTimer`
+    --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:2994:9
+     |
+2992 | pub unsafe fn SetTimer<P0>(hwnd: P0, nidevent: usize, uelapse: u32, lptimerfunc: TIMERPROC) -> usize
+2993 | where
+2994 |     P0: windows_core::Param<super::super::Foundation::HWND>,
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `SetTimer`
+
+error[E0277]: the trait bound `Option<Result<HWND, Error>>: Param<HWND, CopyType>` is not satisfied
+    --> src\ui.rs:140:26
+     |
+ 140 |         let _ = SetTimer(Some(hwnd), 1, 150, None);
+     |                 -------- ^^^^^^^^^^ the trait `windows::windows_core::imp::CanInto<HWND>` is not implemented for `Option<Result<HWND, windows::windows_core::Error>>`
+     |                 |
+     |                 required by a bound introduced by this call
+     |
+     = help: the following other types implement trait `windows::windows_core::imp::CanInto<T>`:
+               `HCURSOR` implements `windows::windows_core::imp::CanInto<HICON>`
+               `HINSTANCE` implements `windows::windows_core::imp::CanInto<HMODULE>`
+               `HMODULE` implements `windows::windows_core::imp::CanInto<HINSTANCE>`
+               `HWND` implements `windows::windows_core::imp::CanInto<HANDLE>`
+               `IACList` implements `windows::windows_core::imp::CanInto<IUnknown>`
+               `IACList2` implements `windows::windows_core::imp::CanInto<IACList>`
+               `IACList2` implements `windows::windows_core::imp::CanInto<IUnknown>`
+               `IAccessibilityDockingService` implements `windows::windows_core::imp::CanInto<IUnknown>`
+             and 448 others
+     = note: required for `Option<Result<HWND, windows::windows_core::Error>>` to implement `Param<HWND, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::SetTimer`
+    --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:2994:9
+     |
+2992 | pub unsafe fn SetTimer<P0>(hwnd: P0, nidevent: usize, uelapse: u32, lptimerfunc: TIMERPROC) -> usize
+2993 | where
+2994 |     P0: windows_core::Param<super::super::Foundation::HWND>,
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `SetTimer`
+     = note: the full name for the type has been written to 'D:\a\FastLight\FastLight\target\release\build\fast-light/50f5d992103d8b82\out\FastLight.long-type-4941640501736823306.txt'
+     = note: consider using `--verbose` to print the full type name to the console
+
+error[E0277]: the trait bound `Option<Result<HWND, Error>>: Param<HWND, CopyType>` is not satisfied
+    --> src\ui.rs:140:26
+     |
+ 140 |         let _ = SetTimer(Some(hwnd), 1, 150, None);
+     |                 -------- ^^^^^^^^^^ the trait `Interface` is not implemented for `Option<Result<HWND, windows::windows_core::Error>>`
+     |                 |
+     |                 required by a bound introduced by this call
+     |
+     = help: the following other types implement trait `Interface`:
+               IACList
+               IACList2
+               IAccessibilityDockingService
+               IAccessibilityDockingServiceCallback
+               IAccessibleObject
+               IActionProgress
+               IActionProgressDialog
+               IAppActivationUIInfo
+             and 376 others
+     = note: required for `Option<Result<HWND, windows::windows_core::Error>>` to implement `windows::windows_core::TypeKind`
+     = note: required for `Option<Result<HWND, windows::windows_core::Error>>` to implement `Param<HWND, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::SetTimer`
+    --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:2994:9
+     |
+2992 | pub unsafe fn SetTimer<P0>(hwnd: P0, nidevent: usize, uelapse: u32, lptimerfunc: TIMERPROC) -> usize
+2993 | where
+2994 |     P0: windows_core::Param<super::super::Foundation::HWND>,
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `SetTimer`
+     = note: the full name for the type has been written to 'D:\a\FastLight\FastLight\target\release\build\fast-light/50f5d992103d8b82\out\FastLight.long-type-4941640501736823306.txt'
+     = note: consider using `--verbose` to print the full type name to the console
+
+error[E0308]: mismatched types
+   --> src\ui.rs:142:8
+    |
+142 |     Ok(hwnd)
+    |     -- ^^^^ expected `HWND`, found `Result<HWND, Error>`
+    |     |
+    |     arguments to this enum variant are incorrect
+    |
+    = note: expected struct `HWND`
+                 found enum `Result<HWND, windows::windows_core::Error>`
+help: the type constructed contains `Result<HWND, windows::windows_core::Error>` due to the type of the argument passed
+   --> src\ui.rs:142:5
+    |
+142 |     Ok(hwnd)
+    |     ^^^----^
+    |        |
+    |        this argument influences the type of `Ok`
+note: tuple variant defined here
+   --> /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\result.rs:562:4
+help: use the `?` operator to extract the `Result<HWND, windows::windows_core::Error>` value, propagating a `Result::Err` value to the caller
+    |
+142 |     Ok(hwnd?)
+    |            +
+
+error[E0308]: mismatched types
+   --> src\ui.rs:152:53
+    |
+152 |                 WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL,
+    |                 ---------------------------------   ^^^^^^^^^^^^^^ expected `WINDOW_STYLE`, found `i32`
+    |                 |
+    |                 expected because this is `WINDOW_STYLE`
+
+error[E0271]: type mismatch resolving `<Option<HWND> as TypeKind>::TypeKind == CopyType`
+   --> src\ui.rs:153:34
+    |
+148 |             let edit = CreateWindowExW(
+    |                        --------------- required by a bound introduced by this call
+...
+153 |                 16, 16, 752, 34, Some(hwnd), Some(HMENU(ID_SEARCH as isize)), None, None,
+    |                                  ^^^^^^^^^^ expected `CopyType`, found `InterfaceType`
+    |
+    = note: required for `Option<HWND>` to implement `Param<HWND, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::CreateWindowExW`
+   --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:542:9
+    |
+538 | pub unsafe fn CreateWindowExW<P0, P1, P2, P3, P4>(dwexstyle: WINDOW_EX_STYLE, lpclassname: P0, lpwindowname: P1, dwstyle: WINDOW_ST...
+...
+542 |     P2: windows_core::Param<super::super::Foundation::HWND>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `CreateWindowExW`
+
+error[E0277]: the trait bound `Option<HWND>: Param<HWND, windows::windows_core::CopyType>` is not satisfied
+   --> src\ui.rs:153:34
+    |
+148 |             let edit = CreateWindowExW(
+    |                        --------------- required by a bound introduced by this call
+...
+153 |                 16, 16, 752, 34, Some(hwnd), Some(HMENU(ID_SEARCH as isize)), None, None,
+    |                                  ^^^^^^^^^^ the trait `windows::windows_core::imp::CanInto<HWND>` is not implemented for `Option<HWND>`
+    |
+    = help: the following other types implement trait `windows::windows_core::imp::CanInto<T>`:
+              `HCURSOR` implements `windows::windows_core::imp::CanInto<HICON>`
+              `HINSTANCE` implements `windows::windows_core::imp::CanInto<HMODULE>`
+              `HMODULE` implements `windows::windows_core::imp::CanInto<HINSTANCE>`
+              `HWND` implements `windows::windows_core::imp::CanInto<HANDLE>`
+              `IACList` implements `windows::windows_core::imp::CanInto<IUnknown>`
+              `IACList2` implements `windows::windows_core::imp::CanInto<IACList>`
+              `IACList2` implements `windows::windows_core::imp::CanInto<IUnknown>`
+              `IAccessibilityDockingService` implements `windows::windows_core::imp::CanInto<IUnknown>`
+            and 448 others
+    = note: required for `Option<HWND>` to implement `Param<HWND, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::CreateWindowExW`
+   --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:542:9
+    |
+538 | pub unsafe fn CreateWindowExW<P0, P1, P2, P3, P4>(dwexstyle: WINDOW_EX_STYLE, lpclassname: P0, lpwindowname: P1, dwstyle: WINDOW_ST...
+...
+542 |     P2: windows_core::Param<super::super::Foundation::HWND>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `CreateWindowExW`
+
+error[E0277]: the trait bound `Option<HWND>: Param<HWND, windows::windows_core::CopyType>` is not satisfied
+   --> src\ui.rs:153:34
+    |
+148 |             let edit = CreateWindowExW(
+    |                        --------------- required by a bound introduced by this call
+...
+153 |                 16, 16, 752, 34, Some(hwnd), Some(HMENU(ID_SEARCH as isize)), None, None,
+    |                                  ^^^^^^^^^^ the trait `Interface` is not implemented for `Option<HWND>`
+    |
+    = help: the following other types implement trait `Interface`:
+              IACList
+              IACList2
+              IAccessibilityDockingService
+              IAccessibilityDockingServiceCallback
+              IAccessibleObject
+              IActionProgress
+              IActionProgressDialog
+              IAppActivationUIInfo
+            and 376 others
+    = note: required for `Option<HWND>` to implement `windows::windows_core::TypeKind`
+    = note: required for `Option<HWND>` to implement `Param<HWND, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::CreateWindowExW`
+   --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:542:9
+    |
+538 | pub unsafe fn CreateWindowExW<P0, P1, P2, P3, P4>(dwexstyle: WINDOW_EX_STYLE, lpclassname: P0, lpwindowname: P1, dwstyle: WINDOW_ST...
+...
+542 |     P2: windows_core::Param<super::super::Foundation::HWND>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `CreateWindowExW`
+
+error[E0308]: mismatched types
+    --> src\ui.rs:153:57
+     |
+ 153 |                 16, 16, 752, 34, Some(hwnd), Some(HMENU(ID_SEARCH as isize)), None, None,
+     |                                                   ----- ^^^^^^^^^^^^^^^^^^ expected `*mut c_void`, found `isize`
+     |                                                   |
+     |                                                   arguments to this struct are incorrect
+     |
+     = note: expected raw pointer `*mut c_void`
+                       found type `isize`
+note: tuple struct defined here
+    --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:8341:12
+     |
+8341 | pub struct HMENU(pub *mut core::ffi::c_void);
+     |            ^^^^^
+
+error[E0271]: type mismatch resolving `<Option<HMENU> as TypeKind>::TypeKind == CopyType`
+   --> src\ui.rs:153:46
+    |
+148 |             let edit = CreateWindowExW(
+    |                        --------------- required by a bound introduced by this call
+...
+153 |                 16, 16, 752, 34, Some(hwnd), Some(HMENU(ID_SEARCH as isize)), None, None,
+    |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `CopyType`, found `InterfaceType`
+    |
+    = note: required for `Option<windows::Win32::UI::WindowsAndMessaging::HMENU>` to implement `Param<windows::Win32::UI::WindowsAndMessaging::HMENU, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::CreateWindowExW`
+   --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:543:9
+    |
+538 | pub unsafe fn CreateWindowExW<P0, P1, P2, P3, P4>(dwexstyle: WINDOW_EX_STYLE, lpclassname: P0, lpwindowname: P1, dwstyle: WINDOW_ST...
+...
+543 |     P3: windows_core::Param<HMENU>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `CreateWindowExW`
+
+error[E0277]: the trait bound `Option<HMENU>: Param<HMENU, CopyType>` is not satisfied
+   --> src\ui.rs:153:46
+    |
+148 |             let edit = CreateWindowExW(
+    |                        --------------- required by a bound introduced by this call
+...
+153 |                 16, 16, 752, 34, Some(hwnd), Some(HMENU(ID_SEARCH as isize)), None, None,
+    |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |
+    = help: the trait `windows::windows_core::imp::CanInto<windows::Win32::UI::WindowsAndMessaging::HMENU>` is not implemented for `Option<windows::Win32::UI::WindowsAndMessaging::HMENU>`
+    = help: the following other types implement trait `windows::windows_core::imp::CanInto<T>`:
+              `HCURSOR` implements `windows::windows_core::imp::CanInto<HICON>`
+              `HINSTANCE` implements `windows::windows_core::imp::CanInto<HMODULE>`
+              `HMODULE` implements `windows::windows_core::imp::CanInto<HINSTANCE>`
+              `HWND` implements `windows::windows_core::imp::CanInto<HANDLE>`
+              `IACList` implements `windows::windows_core::imp::CanInto<IUnknown>`
+              `IACList2` implements `windows::windows_core::imp::CanInto<IACList>`
+              `IACList2` implements `windows::windows_core::imp::CanInto<IUnknown>`
+              `IAccessibilityDockingService` implements `windows::windows_core::imp::CanInto<IUnknown>`
+            and 448 others
+    = note: required for `Option<windows::Win32::UI::WindowsAndMessaging::HMENU>` to implement `Param<windows::Win32::UI::WindowsAndMessaging::HMENU, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::CreateWindowExW`
+   --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:543:9
+    |
+538 | pub unsafe fn CreateWindowExW<P0, P1, P2, P3, P4>(dwexstyle: WINDOW_EX_STYLE, lpclassname: P0, lpwindowname: P1, dwstyle: WINDOW_ST...
+...
+543 |     P3: windows_core::Param<HMENU>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `CreateWindowExW`
+    = note: the full name for the type has been written to 'D:\a\FastLight\FastLight\target\release\build\fast-light/50f5d992103d8b82\out\FastLight.long-type-11212460517719729230.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+
+error[E0277]: the trait bound `Option<HMENU>: Param<HMENU, CopyType>` is not satisfied
+   --> src\ui.rs:153:46
+    |
+148 |             let edit = CreateWindowExW(
+    |                        --------------- required by a bound introduced by this call
+...
+153 |                 16, 16, 752, 34, Some(hwnd), Some(HMENU(ID_SEARCH as isize)), None, None,
+    |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Interface` is not implemented for `Option<windows::Win32::UI::WindowsAndMessaging::HMENU>`
+    |
+    = help: the following other types implement trait `Interface`:
+              IACList
+              IACList2
+              IAccessibilityDockingService
+              IAccessibilityDockingServiceCallback
+              IAccessibleObject
+              IActionProgress
+              IActionProgressDialog
+              IAppActivationUIInfo
+            and 376 others
+    = note: required for `Option<windows::Win32::UI::WindowsAndMessaging::HMENU>` to implement `windows::windows_core::TypeKind`
+    = note: required for `Option<windows::Win32::UI::WindowsAndMessaging::HMENU>` to implement `Param<windows::Win32::UI::WindowsAndMessaging::HMENU, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::CreateWindowExW`
+   --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:543:9
+    |
+538 | pub unsafe fn CreateWindowExW<P0, P1, P2, P3, P4>(dwexstyle: WINDOW_EX_STYLE, lpclassname: P0, lpwindowname: P1, dwstyle: WINDOW_ST...
+...
+543 |     P3: windows_core::Param<HMENU>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `CreateWindowExW`
+    = note: the full name for the type has been written to 'D:\a\FastLight\FastLight\target\release\build\fast-light/50f5d992103d8b82\out\FastLight.long-type-11212460517719729230.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+
+error[E0308]: mismatched types
+   --> src\ui.rs:159:66
+    |
+159 |                 WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
+    |                 ----------------------------------------------   ^^^^^^^^^^ expected `WINDOW_STYLE`, found `i32`
+    |                 |
+    |                 expected because this is `WINDOW_STYLE`
+
+error[E0308]: mismatched types
+   --> src\ui.rs:159:79
+    |
+159 |                 WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
+    |                 -----------------------------------------------------------   ^^^^^^^^^^^^^^^^^^^^ expected `WINDOW_STYLE`, found `i32`
+    |                 |
+    |                 expected because this is `WINDOW_STYLE`
+
+error[E0271]: type mismatch resolving `<Option<HWND> as TypeKind>::TypeKind == CopyType`
+   --> src\ui.rs:160:35
+    |
+155 |             let list = CreateWindowExW(
+    |                        --------------- required by a bound introduced by this call
+...
+160 |                 16, 62, 752, 380, Some(hwnd), Some(HMENU(ID_RESULTS as isize)), None, None,
+    |                                   ^^^^^^^^^^ expected `CopyType`, found `InterfaceType`
+    |
+    = note: required for `Option<HWND>` to implement `Param<HWND, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::CreateWindowExW`
+   --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:542:9
+    |
+538 | pub unsafe fn CreateWindowExW<P0, P1, P2, P3, P4>(dwexstyle: WINDOW_EX_STYLE, lpclassname: P0, lpwindowname: P1, dwstyle: WINDOW_ST...
+...
+542 |     P2: windows_core::Param<super::super::Foundation::HWND>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `CreateWindowExW`
+
+error[E0277]: the trait bound `Option<HWND>: Param<HWND, windows::windows_core::CopyType>` is not satisfied
+   --> src\ui.rs:160:35
+    |
+155 |             let list = CreateWindowExW(
+    |                        --------------- required by a bound introduced by this call
+...
+160 |                 16, 62, 752, 380, Some(hwnd), Some(HMENU(ID_RESULTS as isize)), None, None,
+    |                                   ^^^^^^^^^^ the trait `windows::windows_core::imp::CanInto<HWND>` is not implemented for `Option<HWND>`
+    |
+    = help: the following other types implement trait `windows::windows_core::imp::CanInto<T>`:
+              `HCURSOR` implements `windows::windows_core::imp::CanInto<HICON>`
+              `HINSTANCE` implements `windows::windows_core::imp::CanInto<HMODULE>`
+              `HMODULE` implements `windows::windows_core::imp::CanInto<HINSTANCE>`
+              `HWND` implements `windows::windows_core::imp::CanInto<HANDLE>`
+              `IACList` implements `windows::windows_core::imp::CanInto<IUnknown>`
+              `IACList2` implements `windows::windows_core::imp::CanInto<IACList>`
+              `IACList2` implements `windows::windows_core::imp::CanInto<IUnknown>`
+              `IAccessibilityDockingService` implements `windows::windows_core::imp::CanInto<IUnknown>`
+            and 448 others
+    = note: required for `Option<HWND>` to implement `Param<HWND, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::CreateWindowExW`
+   --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:542:9
+    |
+538 | pub unsafe fn CreateWindowExW<P0, P1, P2, P3, P4>(dwexstyle: WINDOW_EX_STYLE, lpclassname: P0, lpwindowname: P1, dwstyle: WINDOW_ST...
+...
+542 |     P2: windows_core::Param<super::super::Foundation::HWND>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `CreateWindowExW`
+
+error[E0277]: the trait bound `Option<HWND>: Param<HWND, windows::windows_core::CopyType>` is not satisfied
+   --> src\ui.rs:160:35
+    |
+155 |             let list = CreateWindowExW(
+    |                        --------------- required by a bound introduced by this call
+...
+160 |                 16, 62, 752, 380, Some(hwnd), Some(HMENU(ID_RESULTS as isize)), None, None,
+    |                                   ^^^^^^^^^^ the trait `Interface` is not implemented for `Option<HWND>`
+    |
+    = help: the following other types implement trait `Interface`:
+              IACList
+              IACList2
+              IAccessibilityDockingService
+              IAccessibilityDockingServiceCallback
+              IAccessibleObject
+              IActionProgress
+              IActionProgressDialog
+              IAppActivationUIInfo
+            and 376 others
+    = note: required for `Option<HWND>` to implement `windows::windows_core::TypeKind`
+    = note: required for `Option<HWND>` to implement `Param<HWND, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::CreateWindowExW`
+   --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:542:9
+    |
+538 | pub unsafe fn CreateWindowExW<P0, P1, P2, P3, P4>(dwexstyle: WINDOW_EX_STYLE, lpclassname: P0, lpwindowname: P1, dwstyle: WINDOW_ST...
+...
+542 |     P2: windows_core::Param<super::super::Foundation::HWND>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `CreateWindowExW`
+
+error[E0308]: mismatched types
+    --> src\ui.rs:160:58
+     |
+ 160 |                 16, 62, 752, 380, Some(hwnd), Some(HMENU(ID_RESULTS as isize)), None, None,
+     |                                                    ----- ^^^^^^^^^^^^^^^^^^^ expected `*mut c_void`, found `isize`
+     |                                                    |
+     |                                                    arguments to this struct are incorrect
+     |
+     = note: expected raw pointer `*mut c_void`
+                       found type `isize`
+note: tuple struct defined here
+    --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:8341:12
+     |
+8341 | pub struct HMENU(pub *mut core::ffi::c_void);
+     |            ^^^^^
+
+error[E0271]: type mismatch resolving `<Option<HMENU> as TypeKind>::TypeKind == CopyType`
+   --> src\ui.rs:160:47
+    |
+155 |             let list = CreateWindowExW(
+    |                        --------------- required by a bound introduced by this call
+...
+160 |                 16, 62, 752, 380, Some(hwnd), Some(HMENU(ID_RESULTS as isize)), None, None,
+    |                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `CopyType`, found `InterfaceType`
+    |
+    = note: required for `Option<windows::Win32::UI::WindowsAndMessaging::HMENU>` to implement `Param<windows::Win32::UI::WindowsAndMessaging::HMENU, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::CreateWindowExW`
+   --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:543:9
+    |
+538 | pub unsafe fn CreateWindowExW<P0, P1, P2, P3, P4>(dwexstyle: WINDOW_EX_STYLE, lpclassname: P0, lpwindowname: P1, dwstyle: WINDOW_ST...
+...
+543 |     P3: windows_core::Param<HMENU>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `CreateWindowExW`
+
+error[E0277]: the trait bound `Option<HMENU>: Param<HMENU, CopyType>` is not satisfied
+   --> src\ui.rs:160:47
+    |
+155 |             let list = CreateWindowExW(
+    |                        --------------- required by a bound introduced by this call
+...
+160 |                 16, 62, 752, 380, Some(hwnd), Some(HMENU(ID_RESULTS as isize)), None, None,
+    |                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |
+    = help: the trait `windows::windows_core::imp::CanInto<windows::Win32::UI::WindowsAndMessaging::HMENU>` is not implemented for `Option<windows::Win32::UI::WindowsAndMessaging::HMENU>`
+    = help: the following other types implement trait `windows::windows_core::imp::CanInto<T>`:
+              `HCURSOR` implements `windows::windows_core::imp::CanInto<HICON>`
+              `HINSTANCE` implements `windows::windows_core::imp::CanInto<HMODULE>`
+              `HMODULE` implements `windows::windows_core::imp::CanInto<HINSTANCE>`
+              `HWND` implements `windows::windows_core::imp::CanInto<HANDLE>`
+              `IACList` implements `windows::windows_core::imp::CanInto<IUnknown>`
+              `IACList2` implements `windows::windows_core::imp::CanInto<IACList>`
+              `IACList2` implements `windows::windows_core::imp::CanInto<IUnknown>`
+              `IAccessibilityDockingService` implements `windows::windows_core::imp::CanInto<IUnknown>`
+            and 448 others
+    = note: required for `Option<windows::Win32::UI::WindowsAndMessaging::HMENU>` to implement `Param<windows::Win32::UI::WindowsAndMessaging::HMENU, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::CreateWindowExW`
+   --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:543:9
+    |
+538 | pub unsafe fn CreateWindowExW<P0, P1, P2, P3, P4>(dwexstyle: WINDOW_EX_STYLE, lpclassname: P0, lpwindowname: P1, dwstyle: WINDOW_ST...
+...
+543 |     P3: windows_core::Param<HMENU>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `CreateWindowExW`
+    = note: the full name for the type has been written to 'D:\a\FastLight\FastLight\target\release\build\fast-light/50f5d992103d8b82\out\FastLight.long-type-11212460517719729230.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+
+error[E0277]: the trait bound `Option<HMENU>: Param<HMENU, CopyType>` is not satisfied
+   --> src\ui.rs:160:47
+    |
+155 |             let list = CreateWindowExW(
+    |                        --------------- required by a bound introduced by this call
+...
+160 |                 16, 62, 752, 380, Some(hwnd), Some(HMENU(ID_RESULTS as isize)), None, None,
+    |                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Interface` is not implemented for `Option<windows::Win32::UI::WindowsAndMessaging::HMENU>`
+    |
+    = help: the following other types implement trait `Interface`:
+              IACList
+              IACList2
+              IAccessibilityDockingService
+              IAccessibilityDockingServiceCallback
+              IAccessibleObject
+              IActionProgress
+              IActionProgressDialog
+              IAppActivationUIInfo
+            and 376 others
+    = note: required for `Option<windows::Win32::UI::WindowsAndMessaging::HMENU>` to implement `windows::windows_core::TypeKind`
+    = note: required for `Option<windows::Win32::UI::WindowsAndMessaging::HMENU>` to implement `Param<windows::Win32::UI::WindowsAndMessaging::HMENU, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::CreateWindowExW`
+   --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:543:9
+    |
+538 | pub unsafe fn CreateWindowExW<P0, P1, P2, P3, P4>(dwexstyle: WINDOW_EX_STYLE, lpclassname: P0, lpwindowname: P1, dwstyle: WINDOW_ST...
+...
+543 |     P3: windows_core::Param<HMENU>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `CreateWindowExW`
+    = note: the full name for the type has been written to 'D:\a\FastLight\FastLight\target\release\build\fast-light/50f5d992103d8b82\out\FastLight.long-type-11212460517719729230.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+
+error[E0308]: mismatched types
+   --> src\ui.rs:164:37
+    |
+164 |                 state.search = Some(edit);
+    |                                ---- ^^^^ expected `HWND`, found `Result<HWND, Error>`
+    |                                |
+    |                                arguments to this enum variant are incorrect
+    |
+    = note: expected struct `HWND`
+                 found enum `Result<HWND, windows::windows_core::Error>`
+help: the type constructed contains `Result<HWND, windows::windows_core::Error>` due to the type of the argument passed
+   --> src\ui.rs:164:32
+    |
+164 |                 state.search = Some(edit);
+    |                                ^^^^^----^
+    |                                     |
+    |                                     this argument influences the type of `Some`
+note: tuple variant defined here
+   --> /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\option.rs:606:4
+help: consider using `Result::expect` to unwrap the `Result<HWND, windows::windows_core::Error>` value, panicking if the value is a `Result::Err`
+    |
+164 |                 state.search = Some(edit.expect("REASON"));
+    |                                         +++++++++++++++++
+
+error[E0308]: mismatched types
+   --> src\ui.rs:165:38
+    |
+165 |                 state.results = Some(list);
+    |                                 ---- ^^^^ expected `HWND`, found `Result<HWND, Error>`
+    |                                 |
+    |                                 arguments to this enum variant are incorrect
+    |
+    = note: expected struct `HWND`
+                 found enum `Result<HWND, windows::windows_core::Error>`
+help: the type constructed contains `Result<HWND, windows::windows_core::Error>` due to the type of the argument passed
+   --> src\ui.rs:165:33
+    |
+165 |                 state.results = Some(list);
+    |                                 ^^^^^----^
+    |                                      |
+    |                                      this argument influences the type of `Some`
+note: tuple variant defined here
+   --> /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\option.rs:606:4
+help: consider using `Result::expect` to unwrap the `Result<HWND, windows::windows_core::Error>` value, panicking if the value is a `Result::Err`
+    |
+165 |                 state.results = Some(list.expect("REASON"));
+    |                                          +++++++++++++++++
+
+error[E0425]: cannot find function, tuple struct or tuple variant `SetFocus` in this scope
+   --> src\ui.rs:167:21
+    |
+167 |             let _ = SetFocus(edit);
+    |                     ^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function, tuple struct or tuple variant `UnregisterHotKey` in this scope
+   --> src\ui.rs:203:21
+    |
+203 |             let _ = UnregisterHotKey(Some(hwnd), HOTKEY_PRIMARY);
+    |                     ^^^^^^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function, tuple struct or tuple variant `UnregisterHotKey` in this scope
+   --> src\ui.rs:204:21
+    |
+204 |             let _ = UnregisterHotKey(Some(hwnd), HOTKEY_BACKUP);
+    |                     ^^^^^^^^^^^^^^^^ not found in this scope
+
+error[E0271]: type mismatch resolving `<Option<HWND> as TypeKind>::TypeKind == CopyType`
+    --> src\ui.rs:205:31
+     |
+ 205 |             let _ = KillTimer(Some(hwnd), 1);
+     |                     --------- ^^^^^^^^^^ expected `CopyType`, found `InterfaceType`
+     |                     |
+     |                     required by a bound introduced by this call
+     |
+     = note: required for `Option<HWND>` to implement `Param<HWND, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::KillTimer`
+    --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:1881:9
+     |
+1879 | pub unsafe fn KillTimer<P0>(hwnd: P0, uidevent: usize) -> windows_core::Result<()>
+1880 | where
+1881 |     P0: windows_core::Param<super::super::Foundation::HWND>,
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `KillTimer`
+
+error[E0277]: the trait bound `Option<HWND>: Param<HWND, windows::windows_core::CopyType>` is not satisfied
+    --> src\ui.rs:205:31
+     |
+ 205 |             let _ = KillTimer(Some(hwnd), 1);
+     |                     --------- ^^^^^^^^^^ the trait `windows::windows_core::imp::CanInto<HWND>` is not implemented for `Option<HWND>`
+     |                     |
+     |                     required by a bound introduced by this call
+     |
+     = help: the following other types implement trait `windows::windows_core::imp::CanInto<T>`:
+               `HCURSOR` implements `windows::windows_core::imp::CanInto<HICON>`
+               `HINSTANCE` implements `windows::windows_core::imp::CanInto<HMODULE>`
+               `HMODULE` implements `windows::windows_core::imp::CanInto<HINSTANCE>`
+               `HWND` implements `windows::windows_core::imp::CanInto<HANDLE>`
+               `IACList` implements `windows::windows_core::imp::CanInto<IUnknown>`
+               `IACList2` implements `windows::windows_core::imp::CanInto<IACList>`
+               `IACList2` implements `windows::windows_core::imp::CanInto<IUnknown>`
+               `IAccessibilityDockingService` implements `windows::windows_core::imp::CanInto<IUnknown>`
+             and 448 others
+     = note: required for `Option<HWND>` to implement `Param<HWND, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::KillTimer`
+    --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:1881:9
+     |
+1879 | pub unsafe fn KillTimer<P0>(hwnd: P0, uidevent: usize) -> windows_core::Result<()>
+1880 | where
+1881 |     P0: windows_core::Param<super::super::Foundation::HWND>,
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `KillTimer`
+
+error[E0277]: the trait bound `Option<HWND>: Param<HWND, windows::windows_core::CopyType>` is not satisfied
+    --> src\ui.rs:205:31
+     |
+ 205 |             let _ = KillTimer(Some(hwnd), 1);
+     |                     --------- ^^^^^^^^^^ the trait `Interface` is not implemented for `Option<HWND>`
+     |                     |
+     |                     required by a bound introduced by this call
+     |
+     = help: the following other types implement trait `Interface`:
+               IACList
+               IACList2
+               IAccessibilityDockingService
+               IAccessibilityDockingServiceCallback
+               IAccessibleObject
+               IActionProgress
+               IActionProgressDialog
+               IAppActivationUIInfo
+             and 376 others
+     = note: required for `Option<HWND>` to implement `windows::windows_core::TypeKind`
+     = note: required for `Option<HWND>` to implement `Param<HWND, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::KillTimer`
+    --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:1881:9
+     |
+1879 | pub unsafe fn KillTimer<P0>(hwnd: P0, uidevent: usize) -> windows_core::Result<()>
+1880 | where
+1881 |     P0: windows_core::Param<super::super::Foundation::HWND>,
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `KillTimer`
+
+error[E0271]: type mismatch resolving `<Option<HWND> as TypeKind>::TypeKind == CopyType`
+    --> src\ui.rs:243:46
+     |
+ 243 |                 unsafe { let _ = MessageBoxW(Some(hwnd), PCWSTR(text.as_ptr()), PCWSTR(app_name.as_ptr()), MB_OK | MB_ICONWARNING); }
+     |                                  ----------- ^^^^^^^^^^ expected `CopyType`, found `InterfaceType`
+     |                                  |
+     |                                  required by a bound introduced by this call
+     |
+     = note: required for `Option<HWND>` to implement `Param<HWND, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::MessageBoxW`
+    --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:2123:9
+     |
+2121 | pub unsafe fn MessageBoxW<P0, P1, P2>(hwnd: P0, lptext: P1, lpcaption: P2, utype: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT
+2122 | where
+2123 |     P0: windows_core::Param<super::super::Foundation::HWND>,
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `MessageBoxW`
+
+error[E0277]: the trait bound `Option<HWND>: Param<HWND, windows::windows_core::CopyType>` is not satisfied
+    --> src\ui.rs:243:46
+     |
+ 243 |                 unsafe { let _ = MessageBoxW(Some(hwnd), PCWSTR(text.as_ptr()), PCWSTR(app_name.as_ptr()), MB_OK | MB_ICONWARNING); }
+     |                                  ----------- ^^^^^^^^^^ the trait `windows::windows_core::imp::CanInto<HWND>` is not implemented for `Option<HWND>`
+     |                                  |
+     |                                  required by a bound introduced by this call
+     |
+     = help: the following other types implement trait `windows::windows_core::imp::CanInto<T>`:
+               `HCURSOR` implements `windows::windows_core::imp::CanInto<HICON>`
+               `HINSTANCE` implements `windows::windows_core::imp::CanInto<HMODULE>`
+               `HMODULE` implements `windows::windows_core::imp::CanInto<HINSTANCE>`
+               `HWND` implements `windows::windows_core::imp::CanInto<HANDLE>`
+               `IACList` implements `windows::windows_core::imp::CanInto<IUnknown>`
+               `IACList2` implements `windows::windows_core::imp::CanInto<IACList>`
+               `IACList2` implements `windows::windows_core::imp::CanInto<IUnknown>`
+               `IAccessibilityDockingService` implements `windows::windows_core::imp::CanInto<IUnknown>`
+             and 448 others
+     = note: required for `Option<HWND>` to implement `Param<HWND, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::MessageBoxW`
+    --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:2123:9
+     |
+2121 | pub unsafe fn MessageBoxW<P0, P1, P2>(hwnd: P0, lptext: P1, lpcaption: P2, utype: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT
+2122 | where
+2123 |     P0: windows_core::Param<super::super::Foundation::HWND>,
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `MessageBoxW`
+
+error[E0277]: the trait bound `Option<HWND>: Param<HWND, windows::windows_core::CopyType>` is not satisfied
+    --> src\ui.rs:243:46
+     |
+ 243 |                 unsafe { let _ = MessageBoxW(Some(hwnd), PCWSTR(text.as_ptr()), PCWSTR(app_name.as_ptr()), MB_OK | MB_ICONWARNING); }
+     |                                  ----------- ^^^^^^^^^^ the trait `Interface` is not implemented for `Option<HWND>`
+     |                                  |
+     |                                  required by a bound introduced by this call
+     |
+     = help: the following other types implement trait `Interface`:
+               IACList
+               IACList2
+               IAccessibilityDockingService
+               IAccessibilityDockingServiceCallback
+               IAccessibleObject
+               IActionProgress
+               IActionProgressDialog
+               IAppActivationUIInfo
+             and 376 others
+     = note: required for `Option<HWND>` to implement `windows::windows_core::TypeKind`
+     = note: required for `Option<HWND>` to implement `Param<HWND, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::MessageBoxW`
+    --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:2123:9
+     |
+2121 | pub unsafe fn MessageBoxW<P0, P1, P2>(hwnd: P0, lptext: P1, lpcaption: P2, utype: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT
+2122 | where
+2123 |     P0: windows_core::Param<super::super::Foundation::HWND>,
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `MessageBoxW`
+
+error[E0425]: cannot find function, tuple struct or tuple variant `SetFocus` in this scope
+   --> src\ui.rs:270:29
+    |
+270 |                     let _ = SetFocus(search);
+    |                             ^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function, tuple struct or tuple variant `ShellExecuteW` in this scope
+   --> src\ui.rs:286:17
+    |
+286 |         let _ = ShellExecuteW(None, w!("open"), PCWSTR(path.as_ptr()), None, None, SW_SHOWNORMAL);
+    |                 ^^^^^^^^^^^^^ not found in this scope
+
+error[E0271]: type mismatch resolving `<Option<HWND> as TypeKind>::TypeKind == CopyType`
+    --> src\ui.rs:307:13
+     |
+ 305 |         let _ = SetWindowPos(
+     |                 ------------ required by a bound introduced by this call
+ 306 |             hwnd,
+ 307 |             Some(HWND_TOPMOST),
+     |             ^^^^^^^^^^^^^^^^^^ expected `CopyType`, found `InterfaceType`
+     |
+     = note: required for `Option<HWND>` to implement `Param<HWND, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::SetWindowPos`
+    --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:3053:9
+     |
+3050 | pub unsafe fn SetWindowPos<P0, P1>(hwnd: P0, hwndinsertafter: P1, x: i32, y: i32, cx: i32, cy: i32, uflags: SET_WINDOW_POS_FLAGS) ...
+...
+3053 |     P1: windows_core::Param<super::super::Foundation::HWND>,
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `SetWindowPos`
+
+error[E0277]: the trait bound `Option<HWND>: Param<HWND, windows::windows_core::CopyType>` is not satisfied
+    --> src\ui.rs:307:13
+     |
+ 305 |         let _ = SetWindowPos(
+     |                 ------------ required by a bound introduced by this call
+ 306 |             hwnd,
+ 307 |             Some(HWND_TOPMOST),
+     |             ^^^^^^^^^^^^^^^^^^ the trait `windows::windows_core::imp::CanInto<HWND>` is not implemented for `Option<HWND>`
+     |
+     = help: the following other types implement trait `windows::windows_core::imp::CanInto<T>`:
+               `HCURSOR` implements `windows::windows_core::imp::CanInto<HICON>`
+               `HINSTANCE` implements `windows::windows_core::imp::CanInto<HMODULE>`
+               `HMODULE` implements `windows::windows_core::imp::CanInto<HINSTANCE>`
+               `HWND` implements `windows::windows_core::imp::CanInto<HANDLE>`
+               `IACList` implements `windows::windows_core::imp::CanInto<IUnknown>`
+               `IACList2` implements `windows::windows_core::imp::CanInto<IACList>`
+               `IACList2` implements `windows::windows_core::imp::CanInto<IUnknown>`
+               `IAccessibilityDockingService` implements `windows::windows_core::imp::CanInto<IUnknown>`
+             and 448 others
+     = note: required for `Option<HWND>` to implement `Param<HWND, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::SetWindowPos`
+    --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:3053:9
+     |
+3050 | pub unsafe fn SetWindowPos<P0, P1>(hwnd: P0, hwndinsertafter: P1, x: i32, y: i32, cx: i32, cy: i32, uflags: SET_WINDOW_POS_FLAGS) ...
+...
+3053 |     P1: windows_core::Param<super::super::Foundation::HWND>,
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `SetWindowPos`
+
+error[E0277]: the trait bound `Option<HWND>: Param<HWND, windows::windows_core::CopyType>` is not satisfied
+    --> src\ui.rs:307:13
+     |
+ 305 |         let _ = SetWindowPos(
+     |                 ------------ required by a bound introduced by this call
+ 306 |             hwnd,
+ 307 |             Some(HWND_TOPMOST),
+     |             ^^^^^^^^^^^^^^^^^^ the trait `Interface` is not implemented for `Option<HWND>`
+     |
+     = help: the following other types implement trait `Interface`:
+               IACList
+               IACList2
+               IAccessibilityDockingService
+               IAccessibilityDockingServiceCallback
+               IAccessibleObject
+               IActionProgress
+               IActionProgressDialog
+               IAppActivationUIInfo
+             and 376 others
+     = note: required for `Option<HWND>` to implement `windows::windows_core::TypeKind`
+     = note: required for `Option<HWND>` to implement `Param<HWND, windows::windows_core::CopyType>`
+note: required by a bound in `windows::Win32::UI::WindowsAndMessaging::SetWindowPos`
+    --> C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows-0.58.0\src\Windows\Win32\UI\WindowsAndMessaging\mod.rs:3053:9
+     |
+3050 | pub unsafe fn SetWindowPos<P0, P1>(hwnd: P0, hwndinsertafter: P1, x: i32, y: i32, cx: i32, cy: i32, uflags: SET_WINDOW_POS_FLAGS) ...
+...
+3053 |     P1: windows_core::Param<super::super::Foundation::HWND>,
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `SetWindowPos`
+
+error: lifetime may not live long enough
+  --> src\i18n.rs:18:9
+   |
+17 |     pub fn text(&self, key: &str) -> &str {
+   |                 -           - let's call the lifetime of this reference `'1`
+   |                 |
+   |                 let's call the lifetime of this reference `'2`
+18 |         self.strings.get(key).map(String::as_str).unwrap_or(key)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ method was supposed to return data with lifetime `'2` but it is returning data with lifetime `'1`
+   |
+help: consider introducing a named lifetime parameter and update trait if needed
+   |
+17 |     pub fn text<'a>(&self, key: &'a str) -> &'a str {
+   |                ++++              ++          ++
+
+Some errors have detailed explanations: E0271, E0277, E0308, E0422, E0425, E0432, E0599, E0609.
+For more information about an error, try `rustc --explain E0271`.
+error: could not compile `fast-light` (bin "FastLight") due to 62 previous errors
+Error: Process completed with exit code 1.

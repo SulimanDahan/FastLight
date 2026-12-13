@@ -1,5 +1,5 @@
 use crate::indexer::FileEntry;
-use fst::{automaton::Str, IntoStreamer, Map, MapBuilder, Streamer};
+use fst::{automaton::Str, Automaton, IntoStreamer, Map, MapBuilder, Streamer};
 use std::collections::{BTreeMap, HashSet};
 
 pub struct SearchIndex {

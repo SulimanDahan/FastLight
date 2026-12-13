@@ -68,7 +68,7 @@ fn enumerate_volume(volume: &str) -> io::Result<Vec<FileEntry>> {
     let handle = unsafe {
         CreateFileW(
             PCWSTR(wide.as_ptr()),
-            GENERIC_READ,
+            GENERIC_READ.0,
             FILE_SHARE_READ | FILE_SHARE_WRITE,
             None,
             OPEN_EXISTING,

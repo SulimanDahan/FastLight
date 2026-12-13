@@ -14,4 +14,4 @@ jobs:
     - uses: actions/upload-artifact@v4
       with:
         name: FastLight-Windows
-        path: target/release/fast-light.exe
+        path: target/release/FastLight.exe

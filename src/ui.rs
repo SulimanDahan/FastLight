@@ -9,10 +9,16 @@ use std::{
 use windows::{
     core::{w, PCWSTR},
     Win32::{
-        Foundation::{HINSTANCE, HBRUSH, HWND, LPARAM, LRESULT, WPARAM},
+        Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM},
+        Graphics::Gdi::{HBRUSH, COLOR_WINDOW},
         System::LibraryLoader::GetModuleHandleW,
         UI::{
-            Input::KeyboardAndMouse::{MOD_ALT, MOD_CONTROL, VK_ESCAPE, VK_F, VK_SPACE},
+            Controls::EM_SETSEL,
+            Input::KeyboardAndMouse::{
+                RegisterHotKey, SetFocus, UnregisterHotKey, MOD_ALT, MOD_CONTROL, VK_ESCAPE,
+                VK_F, VK_RETURN, VK_SPACE,
+            },
+            Shell::ShellExecuteW,
             WindowsAndMessaging::*,
         },
     },
@@ -24,8 +30,8 @@ const HOTKEY_PRIMARY: i32 = 1;
 const HOTKEY_BACKUP: i32 = 2;
 #[derive(Default)]
 struct AppState {
-    search: Option<HWND>,
-    results: Option<HWND>,
+    search: Option<isize>,
+    results: Option<isize>,
     index: SearchIndex,
     receiver: Option<Receiver<IndexMessage>>,
     result_rows: Vec<FileEntry>,
@@ -40,7 +46,6 @@ pub enum IndexMessage {
 }
 
 static APP: OnceLock<Mutex<AppState>> = OnceLock::new();
-static MAIN_WINDOW: OnceLock<HWND> = OnceLock::new();
 
 pub fn run() -> windows::core::Result<()> {
     let config = Config::load().map_err(|error| {
@@ -62,14 +67,11 @@ pub fn run() -> windows::core::Result<()> {
 
     let instance = unsafe { GetModuleHandleW(None)? }.into();
     let hwnd = create_main_window(instance)?;
-    let _ = MAIN_WINDOW.set(hwnd);
     let mut message = MSG::default();
     while unsafe { GetMessageW(&mut message, None, 0, 0).as_bool() } {
         if message.message == WM_KEYDOWN {
             if message.wParam.0 as u32 == VK_ESCAPE.0 as u32 {
-                if let Some(hwnd) = MAIN_WINDOW.get() {
-                    unsafe { let _ = ShowWindow(*hwnd, SW_HIDE); }
-                }
+                unsafe { let _ = ShowWindow(hwnd, SW_HIDE); }
                 continue;
             } else if message.wParam.0 as u32 == VK_RETURN.0 as u32 {
                 open_selected();
@@ -116,28 +118,25 @@ fn create_main_window(instance: HINSTANCE) -> windows::core::Result<HWND> {
             CW_USEDEFAULT,
             800,
             500,
-            None,
-            None,
-            Some(instance),
+            HWND::default(),
+            HMENU::default(),
+            instance,
             None,
         )
-    };
-    if hwnd.0 == 0 {
-        return Err(windows::core::Error::from_win32());
-    }
+    }?;
     center_window(hwnd);
     unsafe {
-        if RegisterHotKey(Some(hwnd), HOTKEY_PRIMARY, MOD_ALT, VK_SPACE.0 as u32).is_err() {
+        if RegisterHotKey(hwnd, HOTKEY_PRIMARY, MOD_ALT, VK_SPACE.0 as u32).is_err() {
             let message = wide(&localized("hotkey_conflict"));
             let app_name = wide(&localized("app_name"));
-            let _ = MessageBoxW(Some(hwnd), PCWSTR(message.as_ptr()), PCWSTR(app_name.as_ptr()), MB_OK | MB_ICONWARNING);
+            let _ = MessageBoxW(hwnd, PCWSTR(message.as_ptr()), PCWSTR(app_name.as_ptr()), MB_OK | MB_ICONWARNING);
         }
-        if RegisterHotKey(Some(hwnd), HOTKEY_BACKUP, MOD_CONTROL | MOD_ALT, VK_F.0 as u32).is_err() {
+        if RegisterHotKey(hwnd, HOTKEY_BACKUP, MOD_CONTROL | MOD_ALT, VK_F.0 as u32).is_err() {
             let message = wide(&localized("hotkey_conflict"));
             let app_name = wide(&localized("app_name"));
-            let _ = MessageBoxW(Some(hwnd), PCWSTR(message.as_ptr()), PCWSTR(app_name.as_ptr()), MB_OK | MB_ICONWARNING);
+            let _ = MessageBoxW(hwnd, PCWSTR(message.as_ptr()), PCWSTR(app_name.as_ptr()), MB_OK | MB_ICONWARNING);
         }
-        let _ = SetTimer(Some(hwnd), 1, 150, None);
+        let _ = SetTimer(hwnd, 1, 150, None);
     }
     Ok(hwnd)
 }
@@ -149,20 +148,35 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
                 WINDOW_EX_STYLE(0),
                 w!("EDIT"),
                 w!(""),
-                WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL,
-                16, 16, 752, 34, Some(hwnd), Some(HMENU(ID_SEARCH as isize)), None, None,
+                WS_CHILD | WS_VISIBLE | WS_BORDER | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
+                16, 16, 752, 34, hwnd, HMENU(ID_SEARCH as *mut _), HINSTANCE::default(), None,
             );
+            let edit = match edit {
+                Ok(edit) => edit,
+                Err(error) => {
+                    show_window_creation_error(hwnd, error);
+                    return LRESULT(-1);
+                }
+            };
             let list = CreateWindowExW(
                 WINDOW_EX_STYLE(0),
                 w!("LISTBOX"),
                 w!(""),
-                WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
-                16, 62, 752, 380, Some(hwnd), Some(HMENU(ID_RESULTS as isize)), None, None,
+                WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL
+                    | WINDOW_STYLE((LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32),
+                16, 62, 752, 380, hwnd, HMENU(ID_RESULTS as *mut _), HINSTANCE::default(), None,
             );
+            let list = match list {
+                Ok(list) => list,
+                Err(error) => {
+                    show_window_creation_error(hwnd, error);
+                    return LRESULT(-1);
+                }
+            };
             if let Some(state) = APP.get() {
                 let mut state = state.lock().expect("application state");
-                state.search = Some(edit);
-                state.results = Some(list);
+                state.search = Some(edit.0 as isize);
+                state.results = Some(list.0 as isize);
             }
             let _ = SetFocus(edit);
             LRESULT(0)
@@ -173,10 +187,26 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
             if let Some(state) = APP.get() {
                 let state = state.lock().expect("application state");
                 if let Some(search) = state.search {
-                    let _ = SetWindowPos(search, None, 16, 16, (width - 32).max(100), 34, SWP_NOZORDER);
+                    let _ = SetWindowPos(
+                        HWND(search as *mut _),
+                        HWND::default(),
+                        16,
+                        16,
+                        (width - 32).max(100),
+                        34,
+                        SWP_NOZORDER,
+                    );
                 }
                 if let Some(results) = state.results {
-                    let _ = SetWindowPos(results, None, 16, 62, (width - 32).max(100), (height - 78).max(100), SWP_NOZORDER);
+                    let _ = SetWindowPos(
+                        HWND(results as *mut _),
+                        HWND::default(),
+                        16,
+                        62,
+                        (width - 32).max(100),
+                        (height - 78).max(100),
+                        SWP_NOZORDER,
+                    );
                 }
             }
             LRESULT(0)
@@ -200,9 +230,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
             LRESULT(0)
         }
         WM_DESTROY => {
-            let _ = UnregisterHotKey(Some(hwnd), HOTKEY_PRIMARY);
-            let _ = UnregisterHotKey(Some(hwnd), HOTKEY_BACKUP);
-            let _ = KillTimer(Some(hwnd), 1);
+            let _ = UnregisterHotKey(hwnd, HOTKEY_PRIMARY);
+            let _ = UnregisterHotKey(hwnd, HOTKEY_BACKUP);
+            let _ = KillTimer(hwnd, 1);
             PostQuitMessage(0);
             LRESULT(0)
         }
@@ -214,6 +244,8 @@ fn update_results() {
     let Some(state) = APP.get() else { return };
     let mut state = state.lock().expect("application state");
     let (Some(search), Some(results)) = (state.search, state.results) else { return };
+    let search = HWND(search as *mut _);
+    let results = HWND(results as *mut _);
     let length = unsafe { GetWindowTextLengthW(search) };
     let mut text = vec![0u16; length as usize + 1];
     unsafe { let _ = GetWindowTextW(search, &mut text); }
@@ -240,7 +272,7 @@ fn poll_index(hwnd: HWND) {
             Ok(IndexMessage::Error(message)) => {
                 let text = wide(&message);
                 let app_name = wide(&localized("app_name"));
-                unsafe { let _ = MessageBoxW(Some(hwnd), PCWSTR(text.as_ptr()), PCWSTR(app_name.as_ptr()), MB_OK | MB_ICONWARNING); }
+                unsafe { let _ = MessageBoxW(hwnd, PCWSTR(text.as_ptr()), PCWSTR(app_name.as_ptr()), MB_OK | MB_ICONWARNING); }
             }
             Ok(IndexMessage::Complete(entries)) => {
                 completed = Some(entries);
@@ -267,6 +299,7 @@ fn toggle_window(hwnd: HWND) {
             let _ = SetForegroundWindow(hwnd);
             if let Some(state) = APP.get() {
                 if let Some(search) = state.lock().expect("application state").search {
+                    let search = HWND(search as *mut _);
                     let _ = SetFocus(search);
                     let _ = SendMessageW(search, EM_SETSEL, WPARAM(0), LPARAM(-1));
                 }
@@ -279,6 +312,7 @@ fn open_selected() {
     let Some(app) = APP.get() else { return };
     let app = app.lock().expect("application state");
     let Some(results) = app.results else { return };
+    let results = HWND(results as *mut _);
     let selected = unsafe { SendMessageW(results, LB_GETCURSEL, WPARAM(0), LPARAM(0)).0 as usize };
     let Some(entry) = app.result_rows.get(selected) else { return };
     let path = wide(&entry.path);
@@ -304,12 +338,25 @@ fn center_window(hwnd: HWND) {
         let height = GetSystemMetrics(SM_CYSCREEN);
         let _ = SetWindowPos(
             hwnd,
-            Some(HWND_TOPMOST),
+            HWND_TOPMOST,
             (width - 800).max(0) / 2,
             (height - 500).max(0) / 2,
             800,
             500,
             SWP_SHOWWINDOW,
+        );
+    }
+}
+
+fn show_window_creation_error(hwnd: HWND, error: windows::core::Error) {
+    let message = wide(&error.to_string());
+    let app_name = wide(&localized("app_name"));
+    unsafe {
+        let _ = MessageBoxW(
+            hwnd,
+            PCWSTR(message.as_ptr()),
+            PCWSTR(app_name.as_ptr()),
+            MB_OK | MB_ICONERROR,
         );
     }
 }
