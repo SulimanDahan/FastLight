@@ -10,13 +10,13 @@ use windows::{
     core::{w, PCWSTR},
     Win32::{
         Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM},
-        Graphics::Gdi::{HBRUSH, COLOR_WINDOW},
+        Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             Controls::EM_SETSEL,
             Input::KeyboardAndMouse::{
-                RegisterHotKey, SetFocus, UnregisterHotKey, MOD_ALT, MOD_CONTROL, VK_ESCAPE,
-                VK_F, VK_RETURN, VK_SPACE,
+                RegisterHotKey, SetFocus, UnregisterHotKey, MOD_ALT, MOD_CONTROL, VK_ESCAPE, VK_F,
+                VK_RETURN, VK_SPACE,
             },
             Shell::ShellExecuteW,
             WindowsAndMessaging::*,
@@ -49,7 +49,10 @@ static APP: OnceLock<Mutex<AppState>> = OnceLock::new();
 
 pub fn run() -> windows::core::Result<()> {
     let config = Config::load().map_err(|error| {
-        windows::core::Error::new(windows::core::HRESULT(0x8000_4005u32 as i32), error.to_string())
+        windows::core::Error::new(
+            windows::core::HRESULT(0x8000_4005u32 as i32),
+            error.to_string(),
+        )
     })?;
     let language = if config.follow_system_language || config.language.is_empty() {
         Locale::system_code().to_owned()
@@ -58,12 +61,23 @@ pub fn run() -> windows::core::Result<()> {
     };
     let locale = Locale::load(&language).or_else(|_| Locale::load("en"))?;
     let (sender, receiver) = unbounded();
-    *APP.get_or_init(|| Mutex::new(AppState::default())).lock().expect("application state") =
-        AppState { receiver: Some(receiver), config: Some(config), locale: Some(locale), ..Default::default() };
+    *APP.get_or_init(|| Mutex::new(AppState::default()))
+        .lock()
+        .expect("application state") = AppState {
+        receiver: Some(receiver),
+        config: Some(config),
+        locale: Some(locale),
+        ..Default::default()
+    };
     thread::Builder::new()
         .name("FastLight-MFT".to_owned())
         .spawn(move || mft::enumerate_all_volumes(sender))
-    .map_err(|error| windows::core::Error::new(windows::core::HRESULT(0x8000_4005u32 as i32), error.to_string()))?;
+        .map_err(|error| {
+            windows::core::Error::new(
+                windows::core::HRESULT(0x8000_4005u32 as i32),
+                error.to_string(),
+            )
+        })?;
 
     let instance = unsafe { GetModuleHandleW(None)? }.into();
     let hwnd = create_main_window(instance)?;
@@ -71,7 +85,9 @@ pub fn run() -> windows::core::Result<()> {
     while unsafe { GetMessageW(&mut message, None, 0, 0).as_bool() } {
         if message.message == WM_KEYDOWN {
             if message.wParam.0 as u32 == VK_ESCAPE.0 as u32 {
-                unsafe { let _ = ShowWindow(hwnd, SW_HIDE); }
+                unsafe {
+                    let _ = ShowWindow(hwnd, SW_HIDE);
+                }
                 continue;
             } else if message.wParam.0 as u32 == VK_RETURN.0 as u32 {
                 open_selected();
@@ -100,14 +116,29 @@ fn create_main_window(instance: HINSTANCE) -> windows::core::Result<HWND> {
         return Err(windows::core::Error::from_win32());
     }
     let title = {
-        let state = APP.get().expect("application initialized").lock().expect("application state");
-        wide(state.locale.as_ref().map(|locale| locale.text("window_title")).unwrap_or("window_title"))
+        let state = APP
+            .get()
+            .expect("application initialized")
+            .lock()
+            .expect("application state");
+        wide(
+            state
+                .locale
+                .as_ref()
+                .map(|locale| locale.text("window_title"))
+                .unwrap_or("window_title"),
+        )
     };
-    let rtl = APP.get()
+    let rtl = APP
+        .get()
         .and_then(|state| state.lock().ok())
         .and_then(|state| state.locale.as_ref().map(Locale::is_rtl))
         .unwrap_or(false);
-    let extended_style = if rtl { WS_EX_LAYOUTRTL | WS_EX_RTLREADING } else { WINDOW_EX_STYLE(0) };
+    let extended_style = if rtl {
+        WS_EX_LAYOUTRTL | WS_EX_RTLREADING
+    } else {
+        WINDOW_EX_STYLE(0)
+    };
     let hwnd = unsafe {
         CreateWindowExW(
             extended_style,
@@ -129,19 +160,34 @@ fn create_main_window(instance: HINSTANCE) -> windows::core::Result<HWND> {
         if RegisterHotKey(hwnd, HOTKEY_PRIMARY, MOD_ALT, VK_SPACE.0 as u32).is_err() {
             let message = wide(&localized("hotkey_conflict"));
             let app_name = wide(&localized("app_name"));
-            let _ = MessageBoxW(hwnd, PCWSTR(message.as_ptr()), PCWSTR(app_name.as_ptr()), MB_OK | MB_ICONWARNING);
+            let _ = MessageBoxW(
+                hwnd,
+                PCWSTR(message.as_ptr()),
+                PCWSTR(app_name.as_ptr()),
+                MB_OK | MB_ICONWARNING,
+            );
         }
         if RegisterHotKey(hwnd, HOTKEY_BACKUP, MOD_CONTROL | MOD_ALT, VK_F.0 as u32).is_err() {
             let message = wide(&localized("hotkey_conflict"));
             let app_name = wide(&localized("app_name"));
-            let _ = MessageBoxW(hwnd, PCWSTR(message.as_ptr()), PCWSTR(app_name.as_ptr()), MB_OK | MB_ICONWARNING);
+            let _ = MessageBoxW(
+                hwnd,
+                PCWSTR(message.as_ptr()),
+                PCWSTR(app_name.as_ptr()),
+                MB_OK | MB_ICONWARNING,
+            );
         }
         let _ = SetTimer(hwnd, 1, 150, None);
     }
     Ok(hwnd)
 }
 
-unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+unsafe extern "system" fn window_proc(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
     match message {
         WM_CREATE => {
             let edit = CreateWindowExW(
@@ -149,7 +195,14 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
                 w!("EDIT"),
                 w!(""),
                 WS_CHILD | WS_VISIBLE | WS_BORDER | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
-                16, 16, 752, 34, hwnd, HMENU(ID_SEARCH as *mut _), HINSTANCE::default(), None,
+                16,
+                16,
+                752,
+                34,
+                hwnd,
+                HMENU(ID_SEARCH as *mut _),
+                HINSTANCE::default(),
+                None,
             );
             let edit = match edit {
                 Ok(edit) => edit,
@@ -162,9 +215,19 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
                 WINDOW_EX_STYLE(0),
                 w!("LISTBOX"),
                 w!(""),
-                WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL
+                WS_CHILD
+                    | WS_VISIBLE
+                    | WS_BORDER
+                    | WS_VSCROLL
                     | WINDOW_STYLE((LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32),
-                16, 62, 752, 380, hwnd, HMENU(ID_RESULTS as *mut _), HINSTANCE::default(), None,
+                16,
+                62,
+                752,
+                380,
+                hwnd,
+                HMENU(ID_RESULTS as *mut _),
+                HINSTANCE::default(),
+                None,
             );
             let list = match list {
                 Ok(list) => list,
@@ -243,20 +306,33 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
 fn update_results() {
     let Some(state) = APP.get() else { return };
     let mut state = state.lock().expect("application state");
-    let (Some(search), Some(results)) = (state.search, state.results) else { return };
+    let (Some(search), Some(results)) = (state.search, state.results) else {
+        return;
+    };
     let search = HWND(search as *mut _);
     let results = HWND(results as *mut _);
     let length = unsafe { GetWindowTextLengthW(search) };
     let mut text = vec![0u16; length as usize + 1];
-    unsafe { let _ = GetWindowTextW(search, &mut text); }
+    unsafe {
+        let _ = GetWindowTextW(search, &mut text);
+    }
     let query = String::from_utf16_lossy(&text[..length as usize]);
     let found = state.index.results(&query, 1000);
-    unsafe { let _ = SendMessageW(results, LB_RESETCONTENT, WPARAM(0), LPARAM(0)); }
+    unsafe {
+        let _ = SendMessageW(results, LB_RESETCONTENT, WPARAM(0), LPARAM(0));
+    }
     state.result_rows.clear();
     for entry in found {
         let row = format!("{}    —    {}", entry.name, entry.path);
         let wide = wide(&row);
-        unsafe { let _ = SendMessageW(results, LB_ADDSTRING, WPARAM(0), LPARAM(wide.as_ptr() as isize)); }
+        unsafe {
+            let _ = SendMessageW(
+                results,
+                LB_ADDSTRING,
+                WPARAM(0),
+                LPARAM(wide.as_ptr() as isize),
+            );
+        }
         state.result_rows.push(entry);
     }
 }
@@ -264,7 +340,9 @@ fn update_results() {
 fn poll_index(hwnd: HWND) {
     let Some(app) = APP.get() else { return };
     let mut app = app.lock().expect("application state");
-    let Some(receiver) = app.receiver.as_ref() else { return };
+    let Some(receiver) = app.receiver.as_ref() else {
+        return;
+    };
     let mut completed = None;
     loop {
         match receiver.try_recv() {
@@ -272,7 +350,14 @@ fn poll_index(hwnd: HWND) {
             Ok(IndexMessage::Error(message)) => {
                 let text = wide(&message);
                 let app_name = wide(&localized("app_name"));
-                unsafe { let _ = MessageBoxW(hwnd, PCWSTR(text.as_ptr()), PCWSTR(app_name.as_ptr()), MB_OK | MB_ICONWARNING); }
+                unsafe {
+                    let _ = MessageBoxW(
+                        hwnd,
+                        PCWSTR(text.as_ptr()),
+                        PCWSTR(app_name.as_ptr()),
+                        MB_OK | MB_ICONWARNING,
+                    );
+                }
             }
             Ok(IndexMessage::Complete(entries)) => {
                 completed = Some(entries);
@@ -314,10 +399,19 @@ fn open_selected() {
     let Some(results) = app.results else { return };
     let results = HWND(results as *mut _);
     let selected = unsafe { SendMessageW(results, LB_GETCURSEL, WPARAM(0), LPARAM(0)).0 as usize };
-    let Some(entry) = app.result_rows.get(selected) else { return };
+    let Some(entry) = app.result_rows.get(selected) else {
+        return;
+    };
     let path = wide(&entry.path);
     unsafe {
-        let _ = ShellExecuteW(None, w!("open"), PCWSTR(path.as_ptr()), None, None, SW_SHOWNORMAL);
+        let _ = ShellExecuteW(
+            None,
+            w!("open"),
+            PCWSTR(path.as_ptr()),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        );
     }
 }
 
@@ -328,7 +422,12 @@ fn wide(value: &str) -> Vec<u16> {
 fn localized(key: &str) -> String {
     APP.get()
         .and_then(|state| state.lock().ok())
-        .and_then(|state| state.locale.as_ref().map(|locale| locale.text(key).to_owned()))
+        .and_then(|state| {
+            state
+                .locale
+                .as_ref()
+                .map(|locale| locale.text(key).to_owned())
+        })
         .unwrap_or_else(|| key.to_owned())
 }
 

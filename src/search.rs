@@ -24,7 +24,10 @@ impl SearchIndex {
     pub fn replace(&mut self, entries: Vec<FileEntry>) {
         self.entries = entries;
         self.trigrams.clear();
-        let mut keys = self.entries.iter().enumerate()
+        let mut keys = self
+            .entries
+            .iter()
+            .enumerate()
             .map(|(index, entry)| {
                 let mut key = normalize(&entry.name).into_bytes();
                 key.push(0);
@@ -37,7 +40,9 @@ impl SearchIndex {
         let mut builder = MapBuilder::new(&mut fst_bytes).expect("in-memory FST builder");
         self.fst_ids.clear();
         for (key, index) in keys {
-            builder.insert(key, self.fst_ids.len() as u64).expect("sorted FST key");
+            builder
+                .insert(key, self.fst_ids.len() as u64)
+                .expect("sorted FST key");
             self.fst_ids.push(index);
         }
         builder.finish().expect("finish in-memory FST");
@@ -74,9 +79,10 @@ impl SearchIndex {
             if query.chars().count() >= 3 {
                 matches.extend(substring);
             } else {
-                matches.extend((0..self.entries.len()).filter(|index| {
-                    normalize(&self.entries[*index].name).contains(&query)
-                }));
+                matches.extend(
+                    (0..self.entries.len())
+                        .filter(|index| normalize(&self.entries[*index].name).contains(&query)),
+                );
             }
             matches
         } else if query.chars().count() >= 3 {
@@ -92,8 +98,9 @@ impl SearchIndex {
             .filter_map(|index| {
                 let entry = self.entries.get(index)?;
                 let name = normalize(&entry.name);
-                (wildcard_match(&query, &name) || (!query.contains('*') && !query.contains('?') && name.contains(&query)))
-                    .then(|| entry.clone())
+                (wildcard_match(&query, &name)
+                    || (!query.contains('*') && !query.contains('?') && name.contains(&query)))
+                .then(|| entry.clone())
             })
             .take(limit)
             .collect()
@@ -104,7 +111,9 @@ impl SearchIndex {
     }
 
     fn trigram_candidates(&self, query: &str) -> Vec<usize> {
-        let grams = query.chars().collect::<Vec<_>>()
+        let grams = query
+            .chars()
+            .collect::<Vec<_>>()
             .windows(3)
             .map(|gram| gram.iter().copied().collect::<String>())
             .collect::<Vec<_>>();

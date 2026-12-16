@@ -11,7 +11,10 @@ impl Locale {
         let path = locale_directory()?.join(format!("{code}.json"));
         let content = fs::read_to_string(path)?;
         let strings = parse_flat_json(&content)?;
-        Ok(Self { code: code.to_owned(), strings })
+        Ok(Self {
+            code: code.to_owned(),
+            strings,
+        })
     }
 
     pub fn text<'a>(&'a self, key: &'a str) -> &'a str {
@@ -44,10 +47,23 @@ impl Locale {
 
 fn locale_directory() -> io::Result<PathBuf> {
     let executable = std::env::current_exe()?;
-    let directory = executable.parent().ok_or_else(|| {
-        io::Error::new(io::ErrorKind::NotFound, "application directory is unavailable")
+    let executable_directory = executable.parent().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            "application directory is unavailable",
+        )
     })?;
-    Ok(directory.join("locales"))
+    let beside_executable = executable_directory.join("locales");
+    if beside_executable.is_dir() {
+        return Ok(beside_executable);
+    }
+    if let Ok(current_directory) = std::env::current_dir() {
+        let beside_current_directory = current_directory.join("locales");
+        if beside_current_directory.is_dir() {
+            return Ok(beside_current_directory);
+        }
+    }
+    Ok(beside_executable)
 }
 
 fn parse_flat_json(source: &str) -> io::Result<HashMap<String, String>> {
@@ -114,5 +130,8 @@ fn parse_json_string(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> io
 }
 
 fn invalid_locale() -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, "locale JSON is invalid or unsupported")
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        "locale JSON is invalid or unsupported",
+    )
 }

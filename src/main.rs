@@ -14,7 +14,33 @@ mod ui;
 fn main() {
     if let Err(error) = ui::run() {
         eprintln!("Fast Light could not start: {error}");
+        show_startup_error(&error.to_string());
         std::process::exit(1);
+    }
+}
+
+#[cfg(windows)]
+fn show_startup_error(message: &str) {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use windows::{
+        core::PCWSTR,
+        Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK},
+    };
+
+    fn wide(value: &str) -> Vec<u16> {
+        OsStr::new(value).encode_wide().chain(Some(0)).collect()
+    }
+
+    let message = wide(message);
+    let title = wide("Fast Light");
+    unsafe {
+        let _ = MessageBoxW(
+            None,
+            PCWSTR(message.as_ptr()),
+            PCWSTR(title.as_ptr()),
+            MB_OK | MB_ICONERROR,
+        );
     }
 }
 

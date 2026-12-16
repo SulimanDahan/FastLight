@@ -1,10 +1,16 @@
-use crate::{indexer::{build_paths, FileEntry}, ui::IndexMessage};
+use crate::{
+    indexer::{build_paths, FileEntry},
+    ui::IndexMessage,
+};
 use std::{io, mem::size_of};
 use windows::{
     core::PCWSTR,
     Win32::{
         Foundation::{CloseHandle, GENERIC_READ, HANDLE, INVALID_HANDLE_VALUE},
-        Storage::FileSystem::{CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING},
+        Storage::FileSystem::{
+            CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_READ, FILE_SHARE_WRITE,
+            OPEN_EXISTING,
+        },
         System::IO::DeviceIoControl,
     },
 };
@@ -80,7 +86,9 @@ fn enumerate_volume(volume: &str) -> io::Result<Vec<FileEntry>> {
         return Err(io::Error::last_os_error());
     }
     let result = enumerate_handle(handle, volume);
-    unsafe { let _ = CloseHandle(handle); }
+    unsafe {
+        let _ = CloseHandle(handle);
+    }
     result
 }
 
@@ -101,7 +109,10 @@ fn enumerate_handle(handle: HANDLE, volume: &str) -> io::Result<Vec<FileEntry>> 
     }
     .map_err(|_| io::Error::last_os_error())?;
     if volume_data_bytes < size_of::<NtfsVolumeData>() as u32 {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "NTFS volume data response was truncated"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "NTFS volume data response was truncated",
+        ));
     }
 
     let mut entries = Vec::new();
@@ -140,16 +151,40 @@ fn enumerate_handle(handle: HANDLE, volume: &str) -> io::Result<Vec<FileEntry>> 
         start = u64::from_le_bytes(buffer[0..8].try_into().expect("fixed-width slice"));
         let mut offset = 8usize;
         while offset + 60 <= bytes {
-            let record_len = u32::from_le_bytes(buffer[offset..offset + 4].try_into().expect("fixed-width slice")) as usize;
+            let record_len = u32::from_le_bytes(
+                buffer[offset..offset + 4]
+                    .try_into()
+                    .expect("fixed-width slice"),
+            ) as usize;
             if record_len < 60 || offset + record_len > bytes {
                 break;
             }
-            let major = u16::from_le_bytes(buffer[offset + 4..offset + 6].try_into().expect("fixed-width slice"));
+            let major = u16::from_le_bytes(
+                buffer[offset + 4..offset + 6]
+                    .try_into()
+                    .expect("fixed-width slice"),
+            );
             if major == 2 {
-                let file_reference = u64::from_le_bytes(buffer[offset + 8..offset + 16].try_into().expect("fixed-width slice"));
-                let parent_reference = u64::from_le_bytes(buffer[offset + 16..offset + 24].try_into().expect("fixed-width slice"));
-                let name_length = u16::from_le_bytes(buffer[offset + 56..offset + 58].try_into().expect("fixed-width slice")) as usize;
-                let name_offset = u16::from_le_bytes(buffer[offset + 58..offset + 60].try_into().expect("fixed-width slice")) as usize;
+                let file_reference = u64::from_le_bytes(
+                    buffer[offset + 8..offset + 16]
+                        .try_into()
+                        .expect("fixed-width slice"),
+                );
+                let parent_reference = u64::from_le_bytes(
+                    buffer[offset + 16..offset + 24]
+                        .try_into()
+                        .expect("fixed-width slice"),
+                );
+                let name_length = u16::from_le_bytes(
+                    buffer[offset + 56..offset + 58]
+                        .try_into()
+                        .expect("fixed-width slice"),
+                ) as usize;
+                let name_offset = u16::from_le_bytes(
+                    buffer[offset + 58..offset + 60]
+                        .try_into()
+                        .expect("fixed-width slice"),
+                ) as usize;
                 if name_offset + name_length <= record_len && name_length % 2 == 0 {
                     let units = buffer[offset + name_offset..offset + name_offset + name_length]
                         .chunks_exact(2)
