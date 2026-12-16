@@ -2,8 +2,29 @@
 pub struct FileEntry {
     pub name: String,
     pub path: String,
+    pub size: Option<u64>,
+    pub is_directory: bool,
     pub file_reference: u64,
     pub parent_reference: u64,
+}
+
+pub fn format_file_size(size: Option<u64>) -> String {
+    let Some(size) = size else {
+        return "—".to_owned();
+    };
+
+    let units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];
+    let mut value = size as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < units.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{size} {}", units[unit])
+    } else {
+        format!("{value:.1} {}", units[unit])
+    }
 }
 
 pub fn build_paths(mut entries: Vec<FileEntry>, volume: &str) -> Vec<FileEntry> {
@@ -49,4 +70,16 @@ pub fn build_paths(mut entries: Vec<FileEntry>, volume: &str) -> Vec<FileEntry> 
             .unwrap_or_else(|| volume.to_owned());
     }
     entries
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_file_size;
+
+    #[test]
+    fn formats_file_sizes_in_binary_units() {
+        assert_eq!(format_file_size(Some(0)), "0 B");
+        assert_eq!(format_file_size(Some(1536)), "1.5 KiB");
+        assert_eq!(format_file_size(None), "—");
+    }
 }

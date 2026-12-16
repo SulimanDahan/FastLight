@@ -1,5 +1,6 @@
 use crate::{
     indexer::{build_paths, FileEntry},
+    search::SearchIndex,
     ui::IndexMessage,
 };
 use std::{io, mem::size_of};
@@ -60,7 +61,9 @@ pub fn enumerate_all_volumes(sender: crossbeam_channel::Sender<IndexMessage>) {
         }
         let _ = sender.send(IndexMessage::Progress(all.len()));
     }
-    let _ = sender.send(IndexMessage::Complete(all));
+    let mut index = SearchIndex::default();
+    index.replace(all);
+    let _ = sender.send(IndexMessage::Complete(index));
 }
 
 fn volume_is_ready(volume: &str) -> bool {
@@ -185,6 +188,11 @@ fn enumerate_handle(handle: HANDLE, volume: &str) -> io::Result<Vec<FileEntry>> 
                         .try_into()
                         .expect("fixed-width slice"),
                 ) as usize;
+                let file_attributes = u32::from_le_bytes(
+                    buffer[offset + 52..offset + 56]
+                        .try_into()
+                        .expect("fixed-width slice"),
+                );
                 if name_offset + name_length <= record_len && name_length % 2 == 0 {
                     let units = buffer[offset + name_offset..offset + name_offset + name_length]
                         .chunks_exact(2)
@@ -193,6 +201,8 @@ fn enumerate_handle(handle: HANDLE, volume: &str) -> io::Result<Vec<FileEntry>> 
                     entries.push(FileEntry {
                         name: String::from_utf16_lossy(&units),
                         path: String::new(),
+                        size: None,
+                        is_directory: file_attributes & 0x10 != 0,
                         file_reference,
                         parent_reference,
                     });

@@ -5,6 +5,7 @@
   "results": "Ergebnisse",
   "file_name": "Name",
   "file_path": "Pfad",
+  "file_size": "Größe",
   "open": "Öffnen",
   "open_location": "Dateispeicherort öffnen",
   "copy_path": "Pfad kopieren",

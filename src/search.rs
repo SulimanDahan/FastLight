@@ -1,6 +1,9 @@
 use crate::indexer::FileEntry;
 use fst::{automaton::Str, Automaton, IntoStreamer, Map, MapBuilder, Streamer};
-use std::collections::{BTreeMap, HashSet};
+use std::{
+    collections::{BTreeMap, HashSet},
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 pub struct SearchIndex {
     entries: Vec<FileEntry>,
@@ -59,58 +62,106 @@ impl SearchIndex {
     }
 
     pub fn results(&self, query: &str, limit: usize) -> Vec<FileEntry> {
+        self.results_cancellable(query, limit, &AtomicBool::new(false))
+            .unwrap_or_default()
+    }
+
+    pub fn results_cancellable(
+        &self,
+        query: &str,
+        limit: usize,
+        cancelled: &AtomicBool,
+    ) -> Option<Vec<FileEntry>> {
         let query = normalize(query.trim());
-        if query.is_empty() {
-            return Vec::new();
+        if query.is_empty() || limit == 0 {
+            return Some(Vec::new());
         }
 
         let mut candidates = if query.contains('*') || query.contains('?') {
-            (0..self.entries.len()).collect::<Vec<_>>()
+            let mut candidates = Vec::with_capacity(self.entries.len());
+            for index in 0..self.entries.len() {
+                if index % 256 == 0 && cancelled.load(Ordering::Relaxed) {
+                    return None;
+                }
+                candidates.push(index);
+            }
+            candidates
         } else if let Some(fst) = &self.prefix_fst {
             let automaton = Str::new(&query).starts_with();
             let mut stream = fst.search(automaton).into_stream();
             let mut matches = Vec::new();
             while let Some((_key, value)) = stream.next() {
+                if cancelled.load(Ordering::Relaxed) {
+                    return None;
+                }
                 if let Some(index) = self.fst_ids.get(value as usize) {
                     matches.push(*index);
                 }
             }
-            let substring = self.trigram_candidates(&query);
+            let substring = self.trigram_candidates(&query, cancelled)?;
             if query.chars().count() >= 3 {
-                matches.extend(substring);
+                for (index, candidate) in substring.into_iter().enumerate() {
+                    if index % 256 == 0 && cancelled.load(Ordering::Relaxed) {
+                        return None;
+                    }
+                    matches.push(candidate);
+                }
             } else {
-                matches.extend(
-                    (0..self.entries.len())
-                        .filter(|index| normalize(&self.entries[*index].name).contains(&query)),
-                );
+                for (index, entry) in self.entries.iter().enumerate() {
+                    if index % 256 == 0 && cancelled.load(Ordering::Relaxed) {
+                        return None;
+                    }
+                    if normalize(&entry.name).contains(&query) {
+                        matches.push(index);
+                    }
+                }
             }
             matches
         } else if query.chars().count() >= 3 {
-            self.trigram_candidates(&query)
+            self.trigram_candidates(&query, cancelled)?
         } else {
-            (0..self.entries.len()).collect()
+            let mut candidates = Vec::with_capacity(self.entries.len());
+            for index in 0..self.entries.len() {
+                if index % 256 == 0 && cancelled.load(Ordering::Relaxed) {
+                    return None;
+                }
+                candidates.push(index);
+            }
+            candidates
         };
 
         candidates.sort_unstable();
         candidates.dedup();
-        candidates
-            .into_iter()
-            .filter_map(|index| {
-                let entry = self.entries.get(index)?;
-                let name = normalize(&entry.name);
-                (wildcard_match(&query, &name)
-                    || (!query.contains('*') && !query.contains('?') && name.contains(&query)))
-                .then(|| entry.clone())
-            })
-            .take(limit)
-            .collect()
+        if cancelled.load(Ordering::Relaxed) {
+            return None;
+        }
+
+        let mut results = Vec::new();
+        for (position, index) in candidates.into_iter().enumerate() {
+            if position % 256 == 0 && cancelled.load(Ordering::Relaxed) {
+                return None;
+            }
+            let Some(entry) = self.entries.get(index) else {
+                continue;
+            };
+            let name = normalize(&entry.name);
+            if wildcard_match(&query, &name)
+                || (!query.contains('*') && !query.contains('?') && name.contains(&query))
+            {
+                results.push(entry.clone());
+                if results.len() == limit {
+                    break;
+                }
+            }
+        }
+        Some(results)
     }
 
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
-    fn trigram_candidates(&self, query: &str) -> Vec<usize> {
+    fn trigram_candidates(&self, query: &str, cancelled: &AtomicBool) -> Option<Vec<usize>> {
         let grams = query
             .chars()
             .collect::<Vec<_>>()
@@ -119,14 +170,28 @@ impl SearchIndex {
             .collect::<Vec<_>>();
         let mut lists = grams.iter().filter_map(|gram| self.trigrams.get(gram));
         if let Some(first) = lists.next() {
-            let mut ids = first.iter().copied().collect::<HashSet<_>>();
-            for list in lists {
-                let next = list.iter().copied().collect::<HashSet<_>>();
-                ids.retain(|id| next.contains(id));
+            let mut ids = HashSet::with_capacity(first.len());
+            for (index, id) in first.iter().enumerate() {
+                if index % 256 == 0 && cancelled.load(Ordering::Relaxed) {
+                    return None;
+                }
+                ids.insert(*id);
             }
-            ids.into_iter().collect()
+            for list in lists {
+                let mut intersection = HashSet::new();
+                for (index, id) in list.iter().enumerate() {
+                    if index % 256 == 0 && cancelled.load(Ordering::Relaxed) {
+                        return None;
+                    }
+                    if ids.contains(id) {
+                        intersection.insert(*id);
+                    }
+                }
+                ids = intersection;
+            }
+            Some(ids.into_iter().collect())
         } else {
-            Vec::new()
+            Some(Vec::new())
         }
     }
 }
@@ -181,6 +246,8 @@ mod tests {
         FileEntry {
             name: name.to_owned(),
             path: format!("C:\\Files\\{name}"),
+            size: None,
+            is_directory: false,
             file_reference: 0,
             parent_reference: 0,
         }
@@ -216,5 +283,15 @@ mod tests {
         let result = index.results("*.pdf", 10);
         assert_eq!(result.len(), 1);
         assert_eq!(result[0].name, "report.pdf");
+    }
+
+    #[test]
+    fn canceled_search_stops_before_matching() {
+        let mut index = SearchIndex::default();
+        index.replace(vec![entry("report.pdf")]);
+        let cancelled = AtomicBool::new(true);
+        assert!(index
+            .results_cancellable("report", 10, &cancelled)
+            .is_none());
     }
 }

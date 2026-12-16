@@ -5,6 +5,7 @@
   "results": "Results",
   "file_name": "Name",
   "file_path": "Path",
+  "file_size": "Size",
   "open": "Open",
   "open_location": "Open Location",
   "copy_path": "Copy Path",

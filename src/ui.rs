@@ -1,9 +1,18 @@
-use crate::{config::Config, i18n::Locale, indexer::FileEntry, mft, search::SearchIndex};
+use crate::{
+    config::Config,
+    i18n::Locale,
+    indexer::{format_file_size, FileEntry},
+    mft,
+    search::SearchIndex,
+};
 use crossbeam_channel::{unbounded, Receiver};
 use std::{
     ffi::OsStr,
     os::windows::ffi::OsStrExt,
-    sync::{Mutex, OnceLock},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex, OnceLock,
+    },
     thread,
 };
 use windows::{
@@ -32,14 +41,21 @@ use windows::{
 
 const ID_SEARCH: usize = 100;
 const ID_RESULTS: usize = 101;
+const TIMER_INDEX: usize = 1;
+const TIMER_SEARCH: usize = 2;
+const SEARCH_DEBOUNCE_MS: u32 = 200;
 const HOTKEY_PRIMARY: i32 = 1;
 const HOTKEY_BACKUP: i32 = 2;
 #[derive(Default)]
 struct AppState {
     search: Option<isize>,
     results: Option<isize>,
-    index: SearchIndex,
+    index: Arc<SearchIndex>,
     receiver: Option<Receiver<IndexMessage>>,
+    search_sender: Option<crossbeam_channel::Sender<SearchMessage>>,
+    search_receiver: Option<Receiver<SearchMessage>>,
+    search_revision: u64,
+    active_search: Option<Arc<AtomicBool>>,
     result_rows: Vec<FileEntry>,
     config: Option<Config>,
     locale: Option<Locale>,
@@ -47,8 +63,15 @@ struct AppState {
 
 pub enum IndexMessage {
     Progress(usize),
-    Complete(Vec<FileEntry>),
+    Complete(SearchIndex),
     Error(String),
+}
+
+enum SearchMessage {
+    Complete {
+        revision: u64,
+        entries: Vec<FileEntry>,
+    },
 }
 
 static APP: OnceLock<Mutex<AppState>> = OnceLock::new();
@@ -67,10 +90,13 @@ pub fn run() -> windows::core::Result<()> {
     };
     let locale = Locale::load(&language).or_else(|_| Locale::load("en"))?;
     let (sender, receiver) = unbounded();
+    let (search_sender, search_receiver) = unbounded();
     *APP.get_or_init(|| Mutex::new(AppState::default()))
         .lock()
         .expect("application state") = AppState {
         receiver: Some(receiver),
+        search_sender: Some(search_sender),
+        search_receiver: Some(search_receiver),
         config: Some(config),
         locale: Some(locale),
         ..Default::default()
@@ -191,7 +217,7 @@ fn create_main_window(instance: HINSTANCE) -> windows::core::Result<HWND> {
                 MB_OK | MB_ICONWARNING,
             );
         }
-        let _ = SetTimer(hwnd, 1, 150, None);
+        let _ = SetTimer(hwnd, TIMER_INDEX, 150, None);
     }
     Ok(hwnd)
 }
@@ -268,13 +294,14 @@ unsafe extern "system" fn window_proc(
                         (height - 78).max(100),
                         SWP_NOZORDER,
                     );
-                    let _ = SendMessageW(results, LVM_SETCOLUMNWIDTH, WPARAM(0), LPARAM(240));
+                    let _ = SendMessageW(results, LVM_SETCOLUMNWIDTH, WPARAM(0), LPARAM(220));
                     let _ = SendMessageW(
                         results,
                         LVM_SETCOLUMNWIDTH,
                         WPARAM(1),
-                        LPARAM((list_width - 240).max(160) as isize),
+                        LPARAM((list_width - 340).max(160) as isize),
                     );
+                    let _ = SendMessageW(results, LVM_SETCOLUMNWIDTH, WPARAM(2), LPARAM(120));
                 }
             }
             LRESULT(0)
@@ -283,7 +310,7 @@ unsafe extern "system" fn window_proc(
             let command_id = (wparam.0 & 0xffff) as usize;
             let notification = ((wparam.0 >> 16) & 0xffff) as u16;
             if command_id == ID_SEARCH && notification == EN_CHANGE as u16 {
-                update_results();
+                schedule_search(hwnd);
             }
             LRESULT(0)
         }
@@ -301,13 +328,34 @@ unsafe extern "system" fn window_proc(
             LRESULT(0)
         }
         WM_TIMER => {
-            poll_index(hwnd);
+            match wparam.0 {
+                TIMER_INDEX => {
+                    poll_index(hwnd);
+                    poll_search_results();
+                }
+                TIMER_SEARCH => {
+                    let _ = KillTimer(hwnd, TIMER_SEARCH);
+                    start_search(hwnd);
+                }
+                _ => {}
+            }
             LRESULT(0)
         }
         WM_DESTROY => {
             let _ = UnregisterHotKey(hwnd, HOTKEY_PRIMARY);
             let _ = UnregisterHotKey(hwnd, HOTKEY_BACKUP);
-            let _ = KillTimer(hwnd, 1);
+            let _ = KillTimer(hwnd, TIMER_INDEX);
+            let _ = KillTimer(hwnd, TIMER_SEARCH);
+            if let Some(state) = APP.get() {
+                if let Some(search) = state
+                    .lock()
+                    .expect("application state")
+                    .active_search
+                    .take()
+                {
+                    search.store(true, Ordering::Relaxed);
+                }
+            }
             PostQuitMessage(0);
             LRESULT(0)
         }
@@ -338,7 +386,7 @@ fn create_results_view(parent: HWND) -> windows::core::Result<HWND> {
         )
     }?;
 
-    for (index, (key, width)) in [("file_name", 240), ("file_path", 512)]
+    for (index, (key, width)) in [("file_name", 220), ("file_path", 412), ("file_size", 120)]
         .into_iter()
         .enumerate()
     {
@@ -366,28 +414,146 @@ fn create_results_view(parent: HWND) -> windows::core::Result<HWND> {
     Ok(list)
 }
 
-fn update_results() {
-    let Some(state) = APP.get() else { return };
-    let mut state = state.lock().expect("application state");
-    let (Some(search), Some(results)) = (state.search, state.results) else {
-        return;
+fn schedule_search(hwnd: HWND) {
+    if let Some(app) = APP.get() {
+        let mut app = app.lock().expect("application state");
+        app.search_revision = app.search_revision.wrapping_add(1);
+        if let Some(active_search) = app.active_search.take() {
+            active_search.store(true, Ordering::Relaxed);
+        }
+    }
+
+    clear_results();
+    unsafe {
+        let _ = KillTimer(hwnd, TIMER_SEARCH);
+        let _ = SetTimer(hwnd, TIMER_SEARCH, SEARCH_DEBOUNCE_MS, None);
+    }
+}
+
+fn clear_results() {
+    let Some(app) = APP.get() else { return };
+    let mut app = app.lock().expect("application state");
+    if let Some(results) = app.results {
+        let _ = unsafe {
+            SendMessageW(
+                HWND(results as *mut _),
+                LVM_DELETEALLITEMS,
+                WPARAM(0),
+                LPARAM(0),
+            )
+        };
+    }
+    app.result_rows.clear();
+}
+
+fn start_search(hwnd: HWND) {
+    let Some(app) = APP.get() else { return };
+    let search = {
+        let app = app.lock().expect("application state");
+        if app.receiver.is_some() {
+            return;
+        }
+        let Some(search) = app.search else { return };
+        HWND(search as *mut _)
     };
-    let search = HWND(search as *mut _);
-    let results = HWND(results as *mut _);
+
     let length = unsafe { GetWindowTextLengthW(search) };
     let mut text = vec![0u16; length as usize + 1];
     unsafe {
         let _ = GetWindowTextW(search, &mut text);
     }
     let query = String::from_utf16_lossy(&text[..length as usize]);
-    let found = state.index.results(&query, 1000);
+    if query.trim().is_empty() {
+        return;
+    }
+
+    let (index, revision, cancelled, sender) = {
+        let mut app = app.lock().expect("application state");
+        let Some(sender) = app.search_sender.clone() else {
+            return;
+        };
+        let cancelled = Arc::new(AtomicBool::new(false));
+        app.active_search = Some(Arc::clone(&cancelled));
+        (
+            Arc::clone(&app.index),
+            app.search_revision,
+            cancelled,
+            sender,
+        )
+    };
+
+    let worker_cancelled = Arc::clone(&cancelled);
+    let result = thread::Builder::new()
+        .name("FastLight-Search".to_owned())
+        .spawn(move || {
+            let Some(mut entries) = index.results_cancellable(&query, 1000, &worker_cancelled)
+            else {
+                return;
+            };
+            for entry in &mut entries {
+                if worker_cancelled.load(Ordering::Relaxed) {
+                    return;
+                }
+                if !entry.is_directory {
+                    entry.size = std::fs::metadata(&entry.path)
+                        .ok()
+                        .map(|metadata| metadata.len());
+                }
+            }
+            if !worker_cancelled.load(Ordering::Relaxed) {
+                let _ = sender.send(SearchMessage::Complete { revision, entries });
+            }
+        });
+
+    if let Err(error) = result {
+        cancelled.store(true, Ordering::Relaxed);
+        if let Some(app) = APP.get() {
+            let mut app = app.lock().expect("application state");
+            if app.search_revision == revision {
+                app.active_search = None;
+            }
+        }
+        show_window_creation_error(
+            hwnd,
+            windows::core::Error::new(
+                windows::core::HRESULT(0x8000_4005u32 as i32),
+                error.to_string(),
+            ),
+        );
+    }
+}
+
+fn poll_search_results() {
+    let Some(app) = APP.get() else { return };
+    let receiver = {
+        let app = app.lock().expect("application state");
+        let Some(receiver) = app.search_receiver.as_ref() else {
+            return;
+        };
+        receiver.clone()
+    };
+
+    while let Ok(SearchMessage::Complete { revision, entries }) = receiver.try_recv() {
+        let mut app = app.lock().expect("application state");
+        if app.search_revision != revision {
+            continue;
+        }
+        let Some(results) = app.results else {
+            continue;
+        };
+        app.result_rows = display_results(HWND(results as *mut _), entries);
+        app.active_search = None;
+    }
+}
+
+fn display_results(results: HWND, entries: Vec<FileEntry>) -> Vec<FileEntry> {
     let _ = unsafe { SendMessageW(results, LVM_DELETEALLITEMS, WPARAM(0), LPARAM(0)) };
-    state.result_rows.clear();
-    for entry in found {
+    let mut visible_entries = Vec::with_capacity(entries.len());
+    for entry in entries {
         let mut name = wide(&entry.name);
         let mut item = LVITEMW {
             mask: LVIF_TEXT,
-            iItem: state.result_rows.len() as i32,
+            iItem: visible_entries.len() as i32,
             pszText: PWSTR(name.as_mut_ptr()),
             ..Default::default()
         };
@@ -403,22 +569,26 @@ fn update_results() {
             continue;
         }
 
-        let mut path = wide(&entry.path);
-        let mut path_item = LVITEMW {
-            iSubItem: 1,
-            pszText: PWSTR(path.as_mut_ptr()),
-            ..Default::default()
-        };
-        let _ = unsafe {
-            SendMessageW(
-                results,
-                LVM_SETITEMTEXTW,
-                WPARAM(inserted.0 as usize),
-                LPARAM(&mut path_item as *mut LVITEMW as isize),
-            )
-        };
-        state.result_rows.push(entry);
+        for (sub_item, value) in [(1, entry.path.clone()), (2, format_file_size(entry.size))] {
+            let mut value = wide(&value);
+            let mut item = LVITEMW {
+                mask: LVIF_TEXT,
+                iSubItem: sub_item,
+                pszText: PWSTR(value.as_mut_ptr()),
+                ..Default::default()
+            };
+            let _ = unsafe {
+                SendMessageW(
+                    results,
+                    LVM_SETITEMTEXTW,
+                    WPARAM(inserted.0 as usize),
+                    LPARAM(&mut item as *mut LVITEMW as isize),
+                )
+            };
+        }
+        visible_entries.push(entry);
     }
+    visible_entries
 }
 
 fn poll_index(hwnd: HWND) {
@@ -433,7 +603,12 @@ fn poll_index(hwnd: HWND) {
             Ok(IndexMessage::Progress(_count)) => {}
             Ok(IndexMessage::Error(message)) => {
                 let text = wide(&message);
-                let app_name = wide(&localized("app_name"));
+                let app_name = wide(
+                    app.locale
+                        .as_ref()
+                        .map(|locale| locale.text("app_name"))
+                        .unwrap_or("app_name"),
+                );
                 unsafe {
                     let _ = MessageBoxW(
                         hwnd,
@@ -450,11 +625,11 @@ fn poll_index(hwnd: HWND) {
             Err(_) => break,
         }
     }
-    if let Some(entries) = completed {
-        app.index.replace(entries);
+    if let Some(index) = completed {
+        app.index = Arc::new(index);
         app.receiver = None;
         drop(app);
-        update_results();
+        schedule_search(hwnd);
     }
 }
 
