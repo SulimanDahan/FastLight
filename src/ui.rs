@@ -33,12 +33,13 @@ use windows::{
         },
         UI::{
             Controls::{
-                InitCommonControlsEx, EM_SETSEL, ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX,
-                LVCF_TEXT, LVCF_WIDTH, LVCOLUMNW, LVHITTESTINFO, LVIF_TEXT, LVIS_SELECTED, LVITEMW,
-                LVM_DELETEALLITEMS, LVM_GETNEXTITEM, LVM_HITTEST, LVM_INSERTCOLUMNW,
-                LVM_INSERTITEMW, LVM_SETCOLUMNWIDTH, LVM_SETITEMSTATE, LVM_SETITEMTEXTW,
-                LVNI_SELECTED, LVS_REPORT, LVS_SHOWSELALWAYS, LVS_SINGLESEL, NMHDR, NM_DBLCLK,
-                NM_RCLICK,
+                InitCommonControlsEx, EM_SETCUEBANNER, EM_SETSEL, ICC_LISTVIEW_CLASSES,
+                INITCOMMONCONTROLSEX, LVCF_TEXT, LVCF_WIDTH, LVCOLUMNW, LVHITTESTINFO, LVIF_TEXT,
+                LVIS_SELECTED, LVITEMW, LVM_DELETEALLITEMS, LVM_GETNEXTITEM, LVM_HITTEST,
+                LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETCOLUMNW, LVM_SETCOLUMNWIDTH,
+                LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMSTATE, LVM_SETITEMTEXTW, LVNI_SELECTED,
+                LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_REPORT, LVS_SHOWSELALWAYS,
+                LVS_SINGLESEL, NMHDR, NM_DBLCLK, NM_RCLICK,
             },
             Input::KeyboardAndMouse::{
                 RegisterHotKey, SetFocus, UnregisterHotKey, MOD_ALT, MOD_CONTROL, VK_ESCAPE, VK_F,
@@ -64,6 +65,10 @@ const WM_TRAY_CALLBACK: u32 = WM_APP + 1;
 const TRAY_ICON_ID: u32 = 1;
 const TRAY_MENU_SHOW: usize = 3001;
 const TRAY_MENU_EXIT: usize = 3002;
+const MENU_FOLLOW_SYSTEM: usize = 2000;
+const MENU_LANGUAGE_FIRST: usize = 2100;
+const MENU_START_WITH_WINDOWS: usize = 2200;
+const MENU_START_MINIMIZED: usize = 2201;
 const HOTKEY_PRIMARY: i32 = 1;
 const HOTKEY_BACKUP: i32 = 2;
 thread_local! {
@@ -247,6 +252,7 @@ fn create_main_window(instance: HINSTANCE, start_hidden: bool) -> windows::core:
             None,
         )
     }?;
+    refresh_settings_menu(hwnd)?;
     center_window(hwnd, !start_hidden);
     add_tray_icon(hwnd)?;
     unsafe {
@@ -361,6 +367,300 @@ fn registry_status(status: WIN32_ERROR, message: &str) -> windows::core::Result<
     }
 }
 
+fn refresh_settings_menu(hwnd: HWND) -> windows::core::Result<()> {
+    let Some(app) = APP.get() else {
+        return Ok(());
+    };
+    let menu = {
+        let app = app.lock().expect("application state");
+        let Some(locale) = app.locale.as_ref() else {
+            return Ok(());
+        };
+        let Some(config) = app.config.as_ref() else {
+            return Ok(());
+        };
+        create_settings_menu(locale, config)?
+    };
+    let previous = unsafe { GetMenu(hwnd) };
+    if let Err(error) = unsafe { SetMenu(hwnd, menu) } {
+        let _ = unsafe { DestroyMenu(menu) };
+        return Err(error);
+    }
+    if !previous.0.is_null() {
+        let _ = unsafe { DestroyMenu(previous) };
+    }
+    unsafe { DrawMenuBar(hwnd) }
+}
+
+fn create_settings_menu(locale: &Locale, config: &Config) -> windows::core::Result<HMENU> {
+    unsafe {
+        let menu = CreateMenu()?;
+        let result = (|| -> windows::core::Result<()> {
+            let settings = CreatePopupMenu()?;
+            append_submenu(menu, settings, locale.text("settings"))?;
+            let languages = CreatePopupMenu()?;
+            append_submenu(settings, languages, locale.text("language"))?;
+
+            append_menu_text(
+                languages,
+                MF_STRING
+                    | if config.follow_system_language {
+                        MF_CHECKED
+                    } else {
+                        MF_UNCHECKED
+                    },
+                MENU_FOLLOW_SYSTEM,
+                locale.text("follow_system_language"),
+            )?;
+            AppendMenuW(languages, MF_SEPARATOR, 0, PCWSTR::null())?;
+            for (index, (code, name)) in LANGUAGES.iter().enumerate() {
+                let checked = !config.follow_system_language && config.language == *code;
+                append_menu_text(
+                    languages,
+                    MF_STRING | if checked { MF_CHECKED } else { MF_UNCHECKED },
+                    MENU_LANGUAGE_FIRST + index,
+                    name,
+                )?;
+            }
+
+            AppendMenuW(settings, MF_SEPARATOR, 0, PCWSTR::null())?;
+            append_menu_text(
+                settings,
+                MF_STRING
+                    | if config.start_with_windows {
+                        MF_CHECKED
+                    } else {
+                        MF_UNCHECKED
+                    },
+                MENU_START_WITH_WINDOWS,
+                locale.text("start_with_windows"),
+            )?;
+            append_menu_text(
+                settings,
+                MF_STRING
+                    | if config.start_minimized {
+                        MF_CHECKED
+                    } else {
+                        MF_UNCHECKED
+                    },
+                MENU_START_MINIMIZED,
+                locale.text("start_minimized"),
+            )?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            let _ = DestroyMenu(menu);
+            return Err(error);
+        }
+        Ok(menu)
+    }
+}
+
+fn append_submenu(parent: HMENU, submenu: HMENU, label: &str) -> windows::core::Result<()> {
+    let label = wide(label);
+    unsafe {
+        AppendMenuW(
+            parent,
+            MF_POPUP | MF_STRING,
+            submenu.0 as usize,
+            PCWSTR(label.as_ptr()),
+        )
+    }
+}
+
+fn append_menu_text(
+    menu: HMENU,
+    flags: MENU_ITEM_FLAGS,
+    id: usize,
+    label: &str,
+) -> windows::core::Result<()> {
+    let label = wide(label);
+    unsafe { AppendMenuW(menu, flags, id, PCWSTR(label.as_ptr())) }
+}
+
+const LANGUAGES: [(&str, &str); 11] = [
+    ("ar", "العربية"),
+    ("de", "Deutsch"),
+    ("en", "English"),
+    ("es", "Español"),
+    ("fa", "فارسی"),
+    ("fr", "Français"),
+    ("hi", "हिन्दी"),
+    ("ru", "Русский"),
+    ("tr", "Türkçe"),
+    ("ur", "اردو"),
+    ("zh", "中文"),
+];
+
+fn handle_settings_command(hwnd: HWND, command_id: usize) {
+    if command_id == MENU_FOLLOW_SYSTEM {
+        change_language(hwnd, None);
+    } else if command_id >= MENU_LANGUAGE_FIRST
+        && command_id < MENU_LANGUAGE_FIRST + LANGUAGES.len()
+    {
+        change_language(hwnd, Some(LANGUAGES[command_id - MENU_LANGUAGE_FIRST].0));
+    } else if command_id == MENU_START_WITH_WINDOWS || command_id == MENU_START_MINIMIZED {
+        toggle_startup_setting(hwnd, command_id);
+    }
+}
+
+fn change_language(hwnd: HWND, language: Option<&str>) {
+    let Some(app) = APP.get() else {
+        return;
+    };
+    let mut config = app
+        .lock()
+        .expect("application state")
+        .config
+        .clone()
+        .expect("application config");
+    let selected_language = language
+        .map(str::to_owned)
+        .unwrap_or_else(|| Locale::system_code().to_owned());
+    let locale = match Locale::load(&selected_language).or_else(|_| Locale::load("en")) {
+        Ok(locale) => locale,
+        Err(error) => {
+            show_user_error(hwnd, &localized("app_name"), &error.to_string());
+            return;
+        }
+    };
+    config.follow_system_language = language.is_none();
+    config.language = language.unwrap_or_default().to_owned();
+    if let Err(error) = config.save() {
+        show_user_error(hwnd, &localized("app_name"), &error.to_string());
+        return;
+    }
+    let mut state = app.lock().expect("application state");
+    state.config = Some(config);
+    state.locale = Some(locale);
+    drop(state);
+    refresh_localized_ui(hwnd);
+}
+
+fn toggle_startup_setting(hwnd: HWND, command_id: usize) {
+    let Some(app) = APP.get() else {
+        return;
+    };
+    let previous = app
+        .lock()
+        .expect("application state")
+        .config
+        .clone()
+        .expect("application config");
+    let mut updated = previous.clone();
+    if command_id == MENU_START_WITH_WINDOWS {
+        updated.start_with_windows = !updated.start_with_windows;
+    } else {
+        updated.start_minimized = !updated.start_minimized;
+    }
+    if let Err(error) = updated.save() {
+        show_user_error(hwnd, &localized("app_name"), &error.to_string());
+        return;
+    }
+    if let Err(error) = sync_startup_entry(&updated) {
+        let mut message = error.to_string();
+        if let Err(rollback_error) = previous.save() {
+            message.push_str(&format!(
+                "\nCould not restore the previous settings: {rollback_error}"
+            ));
+        }
+        if let Err(rollback_error) = sync_startup_entry(&previous) {
+            message.push_str(&format!(
+                "\nCould not restore the previous Windows startup entry: {rollback_error}"
+            ));
+        }
+        show_user_error(hwnd, &localized("app_name"), &message);
+        return;
+    }
+    app.lock().expect("application state").config = Some(updated);
+    if let Err(error) = refresh_settings_menu(hwnd) {
+        show_window_creation_error(hwnd, error);
+    }
+}
+
+fn refresh_localized_ui(hwnd: HWND) {
+    let Some(app) = APP.get() else {
+        return;
+    };
+    let Ok(state) = app.lock() else {
+        return;
+    };
+    let Some(locale) = state.locale.as_ref() else {
+        return;
+    };
+    let title = wide(locale.text("window_title"));
+    let hint = wide(locale.text("search_hint"));
+    let columns = [
+        wide(locale.text("file_name")),
+        wide(locale.text("file_path")),
+        wide(locale.text("file_size")),
+    ];
+    let search = state.search.map(|handle| HWND(handle as *mut _));
+    let results = state.results.map(|handle| HWND(handle as *mut _));
+    let is_rtl = locale.is_rtl();
+    drop(state);
+
+    unsafe {
+        let _ = SetWindowTextW(hwnd, PCWSTR(title.as_ptr()));
+        if let Some(search) = search {
+            let _ = SendMessageW(
+                search,
+                EM_SETCUEBANNER,
+                WPARAM(1),
+                LPARAM(PCWSTR(hint.as_ptr()).0 as isize),
+            );
+        }
+        if let Some(results) = results {
+            for (index, text) in columns.iter().enumerate() {
+                let column = LVCOLUMNW {
+                    mask: LVCF_TEXT,
+                    pszText: PWSTR(text.as_ptr() as *mut u16),
+                    ..Default::default()
+                };
+                let _ = SendMessageW(
+                    results,
+                    LVM_SETCOLUMNW,
+                    WPARAM(index),
+                    LPARAM(&column as *const LVCOLUMNW as isize),
+                );
+            }
+        }
+        let mut style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let rtl_flags = (WS_EX_LAYOUTRTL | WS_EX_RTLREADING).0 as isize;
+        if is_rtl {
+            style |= rtl_flags;
+        } else {
+            style &= !rtl_flags;
+        }
+        let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style);
+        let _ = SetWindowPos(
+            hwnd,
+            HWND::default(),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
+    }
+    if let Err(error) = refresh_settings_menu(hwnd) {
+        show_window_creation_error(hwnd, error);
+    }
+}
+
+fn show_user_error(hwnd: HWND, title: &str, message: &str) {
+    let title = wide(title);
+    let message = wide(message);
+    unsafe {
+        let _ = MessageBoxW(
+            hwnd,
+            PCWSTR(message.as_ptr()),
+            PCWSTR(title.as_ptr()),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
 unsafe extern "system" fn window_proc(
     hwnd: HWND,
     message: u32,
@@ -370,10 +670,10 @@ unsafe extern "system" fn window_proc(
     match message {
         WM_CREATE => {
             let edit = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
+                WS_EX_CLIENTEDGE,
                 w!("EDIT"),
                 w!(""),
-                WS_CHILD | WS_VISIBLE | WS_BORDER | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
                 16,
                 16,
                 752,
@@ -397,6 +697,13 @@ unsafe extern "system" fn window_proc(
                     return LRESULT(-1);
                 }
             };
+            let cue = wide(&localized("search_hint"));
+            let _ = SendMessageW(
+                edit,
+                EM_SETCUEBANNER,
+                WPARAM(1),
+                LPARAM(PCWSTR(cue.as_ptr()).0 as isize),
+            );
             if let Some(state) = APP.get() {
                 let mut state = state.lock().expect("application state");
                 state.search = Some(edit.0 as isize);
@@ -454,6 +761,8 @@ unsafe extern "system" fn window_proc(
             let notification = ((wparam.0 >> 16) & 0xffff) as u16;
             if command_id == ID_SEARCH && notification == EN_CHANGE as u16 {
                 schedule_search(hwnd);
+            } else if notification == 0 {
+                handle_settings_command(hwnd, command_id);
             }
             LRESULT(0)
         }
@@ -557,6 +866,15 @@ fn create_results_view(parent: HWND) -> windows::core::Result<HWND> {
             None,
         )
     }?;
+    let extended_style = LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER;
+    let _ = unsafe {
+        SendMessageW(
+            list,
+            LVM_SETEXTENDEDLISTVIEWSTYLE,
+            WPARAM(extended_style as usize),
+            LPARAM(extended_style as isize),
+        )
+    };
 
     for (index, (key, width)) in [("file_name", 220), ("file_path", 412), ("file_size", 120)]
         .into_iter()

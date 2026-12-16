@@ -22,12 +22,13 @@ The executable is `target\x86_64-pc-windows-msvc\release\FastLight.exe`. Copy th
 - Alt+Space and Ctrl+Alt+F global show/hide shortcuts; conflicting registrations are reported.
 - A notification-area icon keeps the app running when its window is minimized or closed; use its menu to show or exit.
 - Right-click a result to open the native Windows Shell context menu.
+- The Settings menu changes the interface language or follows Windows, and toggles Windows startup and minimized startup; changes are saved in `%APPDATA%\FastLight\config.json`.
 - Windows startup integration is enabled by default and launches Fast Light hidden in the notification area. The `startWithWindows` and `startMinimizedToTray` values in `%APPDATA%\FastLight\config.json` control this behavior.
 - UTF-8 external locale resources for Arabic, English, French, German, Spanish, Chinese, Russian, Turkish, Persian, Urdu, and Hindi. The Windows UI language selects the initial locale; RTL window layout is enabled for Arabic, Persian, and Urdu.
 - Double-click a result to open the indexed path.
 
 ## Limitations
 
-This initial version does not yet include continuous USN-journal change tracking, a settings UI/hotkey customization, fuzzy/transliteration search, or clipboard actions. Performance targets (including one million records in under one second, sub-5 ms search, and under 15 MB idle memory) require measurement on supported Windows hardware and are not guaranteed here.
+This initial version does not yet include continuous USN-journal change tracking, hotkey customization, fuzzy/transliteration search, or clipboard actions. Performance targets (including one million records in under one second, sub-5 ms search, and under 15 MB idle memory) require measurement on supported Windows hardware and are not guaranteed here.
 
 The Windows target can be type-checked in this workspace, but its runtime behavior still needs verification on Windows.
