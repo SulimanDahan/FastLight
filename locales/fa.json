@@ -3,6 +3,8 @@
   "search_hint": "جستجوی فایل‌ها",
   "searching": "در حال نمایه‌سازی درایوهای NTFS...",
   "results": "نتایج",
+  "file_name": "نام",
+  "file_path": "مسیر",
   "open": "باز کردن",
   "open_location": "باز کردن محل فایل",
   "copy_path": "کپی مسیر",

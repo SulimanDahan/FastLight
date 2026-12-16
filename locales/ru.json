@@ -3,6 +3,8 @@
   "search_hint": "Поиск файлов",
   "searching": "Индексация томов NTFS...",
   "results": "Результаты",
+  "file_name": "Имя",
+  "file_path": "Путь",
   "open": "Открыть",
   "open_location": "Открыть расположение",
   "copy_path": "Копировать путь",

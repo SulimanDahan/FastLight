@@ -3,6 +3,8 @@
   "search_hint": "Rechercher des fichiers",
   "searching": "Indexation des volumes NTFS...",
   "results": "Résultats",
+  "file_name": "Nom",
+  "file_path": "Chemin",
   "open": "Ouvrir",
   "open_location": "Ouvrir l’emplacement",
   "copy_path": "Copier le chemin",

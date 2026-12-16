@@ -7,13 +7,19 @@ use std::{
     thread,
 };
 use windows::{
-    core::{w, PCWSTR},
+    core::{w, PCWSTR, PWSTR},
     Win32::{
         Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM},
         Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
         System::LibraryLoader::GetModuleHandleW,
         UI::{
-            Controls::EM_SETSEL,
+            Controls::{
+                InitCommonControlsEx, EM_SETSEL, ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX,
+                LVCF_TEXT, LVCF_WIDTH, LVCOLUMNW, LVIF_TEXT, LVITEMW, LVM_DELETEALLITEMS,
+                LVM_GETNEXTITEM, LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETCOLUMNWIDTH,
+                LVM_SETITEMTEXTW, LVNI_SELECTED, LVS_REPORT, LVS_SHOWSELALWAYS, LVS_SINGLESEL,
+                NMHDR, NM_DBLCLK,
+            },
             Input::KeyboardAndMouse::{
                 RegisterHotKey, SetFocus, UnregisterHotKey, MOD_ALT, MOD_CONTROL, VK_ESCAPE, VK_F,
                 VK_RETURN, VK_SPACE,
@@ -103,6 +109,14 @@ pub fn run() -> windows::core::Result<()> {
 }
 
 fn create_main_window(instance: HINSTANCE) -> windows::core::Result<HWND> {
+    let common_controls = INITCOMMONCONTROLSEX {
+        dwSize: std::mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
+        dwICC: ICC_LISTVIEW_CLASSES,
+    };
+    if !unsafe { InitCommonControlsEx(&common_controls) }.as_bool() {
+        return Err(windows::core::Error::from_win32());
+    }
+
     let class_name = w!("FastLightWindow");
     let window_class = WNDCLASSW {
         hInstance: instance,
@@ -211,26 +225,8 @@ unsafe extern "system" fn window_proc(
                     return LRESULT(-1);
                 }
             };
-            let list = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                w!("LISTBOX"),
-                w!(""),
-                WS_CHILD
-                    | WS_VISIBLE
-                    | WS_BORDER
-                    | WS_VSCROLL
-                    | WINDOW_STYLE((LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32),
-                16,
-                62,
-                752,
-                380,
-                hwnd,
-                HMENU(ID_RESULTS as *mut _),
-                HINSTANCE::default(),
-                None,
-            );
-            let list = match list {
-                Ok(list) => list,
+            let results = match create_results_view(hwnd) {
+                Ok(results) => results,
                 Err(error) => {
                     show_window_creation_error(hwnd, error);
                     return LRESULT(-1);
@@ -239,7 +235,7 @@ unsafe extern "system" fn window_proc(
             if let Some(state) = APP.get() {
                 let mut state = state.lock().expect("application state");
                 state.search = Some(edit.0 as isize);
-                state.results = Some(list.0 as isize);
+                state.results = Some(results.0 as isize);
             }
             let _ = SetFocus(edit);
             LRESULT(0)
@@ -261,14 +257,23 @@ unsafe extern "system" fn window_proc(
                     );
                 }
                 if let Some(results) = state.results {
+                    let results = HWND(results as *mut _);
+                    let list_width = (width - 32).max(100);
                     let _ = SetWindowPos(
-                        HWND(results as *mut _),
+                        results,
                         HWND::default(),
                         16,
                         62,
-                        (width - 32).max(100),
+                        list_width,
                         (height - 78).max(100),
                         SWP_NOZORDER,
+                    );
+                    let _ = SendMessageW(results, LVM_SETCOLUMNWIDTH, WPARAM(0), LPARAM(240));
+                    let _ = SendMessageW(
+                        results,
+                        LVM_SETCOLUMNWIDTH,
+                        WPARAM(1),
+                        LPARAM((list_width - 240).max(160) as isize),
                     );
                 }
             }
@@ -279,8 +284,15 @@ unsafe extern "system" fn window_proc(
             let notification = ((wparam.0 >> 16) & 0xffff) as u16;
             if command_id == ID_SEARCH && notification == EN_CHANGE as u16 {
                 update_results();
-            } else if command_id == ID_RESULTS && notification == LBN_DBLCLK as u16 {
-                open_selected();
+            }
+            LRESULT(0)
+        }
+        WM_NOTIFY => {
+            if lparam.0 != 0 {
+                let notification = &*(lparam.0 as *const NMHDR);
+                if notification.idFrom == ID_RESULTS && notification.code == NM_DBLCLK {
+                    open_selected();
+                }
             }
             LRESULT(0)
         }
@@ -303,6 +315,57 @@ unsafe extern "system" fn window_proc(
     }
 }
 
+fn create_results_view(parent: HWND) -> windows::core::Result<HWND> {
+    let list = unsafe {
+        CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            w!("SysListView32"),
+            w!(""),
+            WS_CHILD
+                | WS_VISIBLE
+                | WS_BORDER
+                | WS_VSCROLL
+                | WS_TABSTOP
+                | WINDOW_STYLE(LVS_REPORT | LVS_SHOWSELALWAYS | LVS_SINGLESEL),
+            16,
+            62,
+            752,
+            380,
+            parent,
+            HMENU(ID_RESULTS as *mut _),
+            HINSTANCE::default(),
+            None,
+        )
+    }?;
+
+    for (index, (key, width)) in [("file_name", 240), ("file_path", 512)]
+        .into_iter()
+        .enumerate()
+    {
+        let mut title = wide(&localized(key));
+        let mut column = LVCOLUMNW {
+            mask: LVCF_TEXT | LVCF_WIDTH,
+            cx: width,
+            pszText: PWSTR(title.as_mut_ptr()),
+            iSubItem: index as i32,
+            ..Default::default()
+        };
+        let inserted = unsafe {
+            SendMessageW(
+                list,
+                LVM_INSERTCOLUMNW,
+                WPARAM(index),
+                LPARAM(&mut column as *mut LVCOLUMNW as isize),
+            )
+        };
+        if inserted.0 < 0 {
+            return Err(windows::core::Error::from_win32());
+        }
+    }
+
+    Ok(list)
+}
+
 fn update_results() {
     let Some(state) = APP.get() else { return };
     let mut state = state.lock().expect("application state");
@@ -318,21 +381,42 @@ fn update_results() {
     }
     let query = String::from_utf16_lossy(&text[..length as usize]);
     let found = state.index.results(&query, 1000);
-    unsafe {
-        let _ = SendMessageW(results, LB_RESETCONTENT, WPARAM(0), LPARAM(0));
-    }
+    let _ = unsafe { SendMessageW(results, LVM_DELETEALLITEMS, WPARAM(0), LPARAM(0)) };
     state.result_rows.clear();
     for entry in found {
-        let row = format!("{}    —    {}", entry.name, entry.path);
-        let wide = wide(&row);
-        unsafe {
-            let _ = SendMessageW(
+        let mut name = wide(&entry.name);
+        let mut item = LVITEMW {
+            mask: LVIF_TEXT,
+            iItem: state.result_rows.len() as i32,
+            pszText: PWSTR(name.as_mut_ptr()),
+            ..Default::default()
+        };
+        let inserted = unsafe {
+            SendMessageW(
                 results,
-                LB_ADDSTRING,
+                LVM_INSERTITEMW,
                 WPARAM(0),
-                LPARAM(wide.as_ptr() as isize),
-            );
+                LPARAM(&mut item as *mut LVITEMW as isize),
+            )
+        };
+        if inserted.0 < 0 {
+            continue;
         }
+
+        let mut path = wide(&entry.path);
+        let mut path_item = LVITEMW {
+            iSubItem: 1,
+            pszText: PWSTR(path.as_mut_ptr()),
+            ..Default::default()
+        };
+        let _ = unsafe {
+            SendMessageW(
+                results,
+                LVM_SETITEMTEXTW,
+                WPARAM(inserted.0 as usize),
+                LPARAM(&mut path_item as *mut LVITEMW as isize),
+            )
+        };
         state.result_rows.push(entry);
     }
 }
@@ -398,8 +482,19 @@ fn open_selected() {
     let app = app.lock().expect("application state");
     let Some(results) = app.results else { return };
     let results = HWND(results as *mut _);
-    let selected = unsafe { SendMessageW(results, LB_GETCURSEL, WPARAM(0), LPARAM(0)).0 as usize };
-    let Some(entry) = app.result_rows.get(selected) else {
+    let selected = unsafe {
+        SendMessageW(
+            results,
+            LVM_GETNEXTITEM,
+            WPARAM(usize::MAX),
+            LPARAM(LVNI_SELECTED as isize),
+        )
+        .0 as i32
+    };
+    if selected < 0 {
+        return;
+    }
+    let Some(entry) = app.result_rows.get(selected as usize) else {
         return;
     };
     let path = wide(&entry.path);

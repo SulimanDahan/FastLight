@@ -3,6 +3,8 @@
   "search_hint": "搜索文件",
   "searching": "正在索引 NTFS 卷...",
   "results": "搜索结果",
+  "file_name": "名称",
+  "file_path": "路径",
   "open": "打开",
   "open_location": "打开文件位置",
   "copy_path": "复制路径",

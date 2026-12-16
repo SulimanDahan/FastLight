@@ -3,6 +3,8 @@
   "search_hint": "Buscar archivos",
   "searching": "Indexando volúmenes NTFS...",
   "results": "Resultados",
+  "file_name": "Nombre",
+  "file_path": "Ruta",
   "open": "Abrir",
   "open_location": "Abrir ubicación",
   "copy_path": "Copiar ruta",

@@ -3,6 +3,8 @@
   "search_hint": "फ़ाइलें खोजें",
   "searching": "NTFS वॉल्यूम अनुक्रमित हो रहे हैं...",
   "results": "परिणाम",
+  "file_name": "नाम",
+  "file_path": "पथ",
   "open": "खोलें",
   "open_location": "फ़ाइल स्थान खोलें",
   "copy_path": "पथ कॉपी करें",

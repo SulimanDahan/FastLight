@@ -3,6 +3,8 @@
   "search_hint": "Dateien suchen",
   "searching": "NTFS-Laufwerke werden indiziert...",
   "results": "Ergebnisse",
+  "file_name": "Name",
+  "file_path": "Pfad",
   "open": "Öffnen",
   "open_location": "Dateispeicherort öffnen",
   "copy_path": "Pfad kopieren",
