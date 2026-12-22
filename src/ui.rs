@@ -20,9 +20,20 @@ use windows::{
     core::{w, Interface, PCSTR, PCWSTR, PWSTR},
     Win32::{
         Foundation::{
-            ERROR_FILE_NOT_FOUND, HINSTANCE, HWND, LPARAM, LRESULT, POINT, WIN32_ERROR, WPARAM,
+            COLORREF, ERROR_FILE_NOT_FOUND, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT,
+            WIN32_ERROR, WPARAM,
         },
-        Graphics::Gdi::{InvalidateRect, ScreenToClient, COLOR_WINDOW, HBRUSH},
+        Graphics::{
+            Dwm::{
+                DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
+                DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DWM_WINDOW_CORNER_PREFERENCE,
+            },
+            Gdi::{
+                BeginPaint, CreatePen, CreateSolidBrush, DeleteObject, Ellipse, EndPaint,
+                InvalidateRect, LineTo, MoveToEx, RoundRect, ScreenToClient, SelectObject,
+                SetBkColor, SetTextColor, HBRUSH, HDC, HGDIOBJ, PAINTSTRUCT, PS_SOLID,
+            },
+        },
         System::LibraryLoader::GetModuleHandleW,
         System::{
             Com::{CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED},
@@ -35,9 +46,10 @@ use windows::{
             Controls::{
                 InitCommonControlsEx, EM_SETCUEBANNER, EM_SETSEL, ICC_LISTVIEW_CLASSES,
                 INITCOMMONCONTROLSEX, LVCF_TEXT, LVCF_WIDTH, LVCOLUMNW, LVHITTESTINFO, LVIF_TEXT,
-                LVIS_SELECTED, LVITEMW, LVM_DELETEALLITEMS, LVM_GETNEXTITEM, LVM_HITTEST,
-                LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETCOLUMNW, LVM_SETCOLUMNWIDTH,
-                LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMSTATE, LVM_SETITEMTEXTW, LVNI_SELECTED,
+                LVIS_SELECTED, LVITEMW, LVM_DELETEALLITEMS, LVM_GETHEADER, LVM_GETNEXTITEM,
+                LVM_HITTEST, LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETBKCOLOR, LVM_SETCOLUMNW,
+                LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMSTATE,
+                LVM_SETITEMTEXTW, LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR, LVNI_SELECTED,
                 LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_REPORT, LVS_SHOWSELALWAYS,
                 LVS_SINGLESEL, NMHDR, NM_DBLCLK, NM_RCLICK,
             },
@@ -104,6 +116,13 @@ enum SearchMessage {
 }
 
 static APP: OnceLock<Mutex<AppState>> = OnceLock::new();
+static WINDOW_BRUSH: OnceLock<isize> = OnceLock::new();
+static SEARCH_BRUSH: OnceLock<isize> = OnceLock::new();
+
+const WINDOW_COLOR: COLORREF = COLORREF(0x001d_1d1d);
+const SEARCH_COLOR: COLORREF = COLORREF(0x002b_2b2b);
+const TEXT_COLOR: COLORREF = COLORREF(0x00f2_f2f2);
+const ACCENT_COLOR: COLORREF = COLORREF(0x00f5_9f_4c);
 
 struct ComApartment;
 
@@ -200,7 +219,7 @@ fn create_main_window(instance: HINSTANCE, start_hidden: bool) -> windows::core:
         lpszClassName: class_name,
         lpfnWndProc: Some(window_proc),
         hCursor: unsafe { LoadCursorW(None, IDC_ARROW)? },
-        hbrBackground: HBRUSH((COLOR_WINDOW.0 + 1) as *mut _),
+        hbrBackground: window_brush(),
         ..Default::default()
     };
     if unsafe { RegisterClassW(&window_class) } == 0 {
@@ -244,14 +263,15 @@ fn create_main_window(instance: HINSTANCE, start_hidden: bool) -> windows::core:
             style,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
-            800,
-            500,
+            780,
+            460,
             HWND::default(),
             HMENU::default(),
             instance,
             None,
         )
     }?;
+    apply_dark_window_style(hwnd);
     refresh_settings_menu(hwnd)?;
     center_window(hwnd, !start_hidden);
     add_tray_icon(hwnd)?;
@@ -279,6 +299,42 @@ fn create_main_window(instance: HINSTANCE, start_hidden: bool) -> windows::core:
         let _ = SetTimer(hwnd, TIMER_INDEX, 150, None);
     }
     Ok(hwnd)
+}
+
+fn window_brush() -> HBRUSH {
+    let handle = *WINDOW_BRUSH.get_or_init(|| unsafe { CreateSolidBrush(WINDOW_COLOR).0 as isize });
+    HBRUSH(handle as *mut _)
+}
+
+fn search_brush() -> HBRUSH {
+    let handle = *SEARCH_BRUSH.get_or_init(|| unsafe { CreateSolidBrush(SEARCH_COLOR).0 as isize });
+    HBRUSH(handle as *mut _)
+}
+
+fn apply_dark_window_style(hwnd: HWND) {
+    unsafe {
+        let dark_mode = 1i32;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            (&dark_mode as *const i32).cast(),
+            std::mem::size_of_val(&dark_mode) as u32,
+        );
+        let corner: DWM_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            (&corner as *const DWM_WINDOW_CORNER_PREFERENCE).cast(),
+            std::mem::size_of_val(&corner) as u32,
+        );
+        let border = COLORREF(0x0038_3838);
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR,
+            (&border as *const COLORREF).cast(),
+            std::mem::size_of_val(&border) as u32,
+        );
+    }
 }
 
 fn sync_startup_entry(config: &Config) -> windows::core::Result<()> {
@@ -670,14 +726,14 @@ unsafe extern "system" fn window_proc(
     match message {
         WM_CREATE => {
             let edit = CreateWindowExW(
-                WS_EX_CLIENTEDGE,
+                WINDOW_EX_STYLE(0),
                 w!("EDIT"),
                 w!(""),
                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
-                16,
-                16,
-                752,
-                34,
+                68,
+                22,
+                688,
+                44,
                 hwnd,
                 HMENU(ID_SEARCH as *mut _),
                 HINSTANCE::default(),
@@ -712,6 +768,26 @@ unsafe extern "system" fn window_proc(
             let _ = SetFocus(edit);
             LRESULT(0)
         }
+        WM_PAINT => {
+            let mut paint = PAINTSTRUCT::default();
+            let hdc = BeginPaint(hwnd, &mut paint);
+            let mut client = RECT::default();
+            let _ = GetClientRect(hwnd, &mut client);
+            let pen = CreatePen(PS_SOLID, 1, ACCENT_COLOR);
+            let old_brush = SelectObject(hdc, HGDIOBJ(search_brush().0));
+            let old_pen = SelectObject(hdc, HGDIOBJ(pen.0));
+
+            let _ = RoundRect(hdc, 24, 18, client.right - 24, 70, 12, 12);
+            let _ = Ellipse(hdc, 40, 31, 56, 47);
+            let _ = MoveToEx(hdc, 53, 45, None);
+            let _ = LineTo(hdc, 60, 52);
+
+            let _ = SelectObject(hdc, old_pen);
+            let _ = SelectObject(hdc, old_brush);
+            let _ = DeleteObject(HGDIOBJ(pen.0));
+            let _ = EndPaint(hwnd, &paint);
+            LRESULT(0)
+        }
         WM_SIZE => {
             if wparam.0 as u32 == SIZE_MINIMIZED {
                 let _ = ShowWindow(hwnd, SW_HIDE);
@@ -725,10 +801,10 @@ unsafe extern "system" fn window_proc(
                     let _ = SetWindowPos(
                         HWND(search as *mut _),
                         HWND::default(),
-                        16,
-                        16,
-                        (width - 32).max(100),
-                        34,
+                        68,
+                        22,
+                        (width - 92).max(100),
+                        44,
                         SWP_NOZORDER,
                     );
                 }
@@ -738,23 +814,29 @@ unsafe extern "system" fn window_proc(
                     let _ = SetWindowPos(
                         results,
                         HWND::default(),
-                        16,
-                        62,
+                        24,
+                        86,
                         list_width,
-                        (height - 78).max(100),
+                        (height - 110).max(100),
                         SWP_NOZORDER,
                     );
-                    let _ = SendMessageW(results, LVM_SETCOLUMNWIDTH, WPARAM(0), LPARAM(220));
+                    let _ = SendMessageW(results, LVM_SETCOLUMNWIDTH, WPARAM(0), LPARAM(320));
                     let _ = SendMessageW(
                         results,
                         LVM_SETCOLUMNWIDTH,
                         WPARAM(1),
-                        LPARAM((list_width - 340).max(160) as isize),
+                        LPARAM((list_width - 420).max(160) as isize),
                     );
-                    let _ = SendMessageW(results, LVM_SETCOLUMNWIDTH, WPARAM(2), LPARAM(120));
+                    let _ = SendMessageW(results, LVM_SETCOLUMNWIDTH, WPARAM(2), LPARAM(100));
                 }
             }
             LRESULT(0)
+        }
+        WM_CTLCOLOREDIT => {
+            let hdc = HDC(wparam.0 as *mut _);
+            let _ = SetTextColor(hdc, TEXT_COLOR);
+            let _ = SetBkColor(hdc, SEARCH_COLOR);
+            LRESULT(search_brush().0 as isize)
         }
         WM_COMMAND => {
             let command_id = (wparam.0 & 0xffff) as usize;
@@ -852,14 +934,13 @@ fn create_results_view(parent: HWND) -> windows::core::Result<HWND> {
             w!(""),
             WS_CHILD
                 | WS_VISIBLE
-                | WS_BORDER
                 | WS_VSCROLL
                 | WS_TABSTOP
                 | WINDOW_STYLE(LVS_REPORT | LVS_SHOWSELALWAYS | LVS_SINGLESEL),
-            16,
-            62,
-            752,
-            380,
+            24,
+            86,
+            732,
+            342,
             parent,
             HMENU(ID_RESULTS as *mut _),
             HINSTANCE::default(),
@@ -875,6 +956,13 @@ fn create_results_view(parent: HWND) -> windows::core::Result<HWND> {
             LPARAM(extended_style as isize),
         )
     };
+    for (message, color) in [
+        (LVM_SETBKCOLOR, WINDOW_COLOR),
+        (LVM_SETTEXTBKCOLOR, WINDOW_COLOR),
+        (LVM_SETTEXTCOLOR, TEXT_COLOR),
+    ] {
+        let _ = unsafe { SendMessageW(list, message, WPARAM(0), LPARAM(color.0 as isize)) };
+    }
 
     for (index, (key, width)) in [("file_name", 220), ("file_path", 412), ("file_size", 120)]
         .into_iter()
@@ -899,6 +987,10 @@ fn create_results_view(parent: HWND) -> windows::core::Result<HWND> {
         if inserted.0 < 0 {
             return Err(windows::core::Error::from_win32());
         }
+    }
+    let header = unsafe { SendMessageW(list, LVM_GETHEADER, WPARAM(0), LPARAM(0)) };
+    if header.0 != 0 {
+        let _ = unsafe { ShowWindow(HWND(header.0 as *mut _), SW_HIDE) };
     }
 
     Ok(list)
@@ -1427,10 +1519,10 @@ fn center_window(hwnd: HWND, show: bool) {
         let _ = SetWindowPos(
             hwnd,
             HWND_TOP,
-            (width - 800).max(0) / 2,
-            (height - 500).max(0) / 2,
-            800,
-            500,
+            (width - 780).max(0) / 2,
+            (height - 460).max(0) / 2,
+            780,
+            460,
             flags,
         );
     }
