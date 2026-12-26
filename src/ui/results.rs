@@ -1,75 +1,364 @@
 use super::*;
+use windows::Win32::{
+    Foundation::COLORREF,
+    Graphics::Gdi::{
+        CreatePen, CreateSolidBrush, DeleteObject, GetStockObject, RoundRect, SelectObject,
+        SetBkMode, SetTextColor, TextOutW, HGDIOBJ, NULL_BRUSH, PS_SOLID,
+    },
+    UI::Controls::SetScrollInfo,
+    UI::WindowsAndMessaging::{
+        GetScrollInfo, SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP, SB_THUMBPOSITION,
+        SB_THUMBTRACK, SCROLLBAR_COMMAND, SCROLLINFO, SIF_ALL, SIF_PAGE, SIF_POS, SIF_RANGE,
+        WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MOUSEWHEEL, WM_RBUTTONUP, WM_VSCROLL,
+    },
+};
+
+const RESULT_CLASS: PCWSTR = w!("FastLightTileResults");
+const TILE_HEIGHT: i32 = 68;
+const TILE_GAP: i32 = 10;
+const TILE_TOP: i32 = 12;
+const SCROLL_STEP: i32 = TILE_HEIGHT + TILE_GAP;
 
 pub(super) fn create_results_view(parent: HWND) -> windows::core::Result<HWND> {
-    let list = unsafe {
+    let instance = unsafe { GetModuleHandleW(None)? }.into();
+    let class = WNDCLASSW {
+        style: CS_DBLCLKS,
+        hInstance: instance,
+        lpszClassName: RESULT_CLASS,
+        lpfnWndProc: Some(results_proc),
+        hCursor: unsafe { LoadCursorW(None, IDC_ARROW)? },
+        hbrBackground: HBRUSH::default(),
+        ..Default::default()
+    };
+    if unsafe { RegisterClassW(&class) } == 0 {
+        return Err(windows::core::Error::from_win32());
+    }
+
+    unsafe {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
-            w!("SysListView32"),
+            RESULT_CLASS,
             w!(""),
-            WS_CHILD
-                | WS_VISIBLE
-                | WS_VSCROLL
-                | WS_TABSTOP
-                | WINDOW_STYLE(LVS_REPORT | LVS_SHOWSELALWAYS | LVS_SINGLESEL),
+            WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_TABSTOP,
             CONTENT_MARGIN,
             RESULTS_TOP,
             WINDOW_WIDTH - CONTENT_MARGIN * 2,
             WINDOW_HEIGHT - RESULTS_TOP - BOTTOM_MARGIN,
             parent,
             HMENU(ID_RESULTS as *mut _),
-            HINSTANCE::default(),
+            instance,
             None,
         )
-    }?;
-    unsafe { SetWindowTheme(list, w!("Explorer"), PCWSTR::null())? };
-    let extended_style = LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER;
-    let _ = unsafe {
-        SendMessageW(
-            list,
-            LVM_SETEXTENDEDLISTVIEWSTYLE,
-            WPARAM(extended_style as usize),
-            LPARAM(extended_style as isize),
-        )
-    };
-    let colors = theme_colors();
-    for (message, color) in [
-        (LVM_SETBKCOLOR, colors.window),
-        (LVM_SETTEXTBKCOLOR, colors.window),
-        (LVM_SETTEXTCOLOR, colors.text),
-    ] {
-        let _ = unsafe { SendMessageW(list, message, WPARAM(0), LPARAM(color.0 as isize)) };
     }
+}
 
-    for (index, (key, width)) in [("file_name", 220), ("file_path", 412), ("file_size", 120)]
-        .into_iter()
-        .enumerate()
+unsafe extern "system" fn results_proc(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match message {
+        WM_ERASEBKGND => {
+            if system_backdrop_enabled() {
+                LRESULT(1)
+            } else {
+                let hdc = HDC(wparam.0 as *mut _);
+                let mut client = RECT::default();
+                let _ = GetClientRect(hwnd, &mut client);
+                let _ = FillRect(hdc, &client, window_brush());
+                LRESULT(1)
+            }
+        }
+        WM_PAINT => {
+            let mut paint = PAINTSTRUCT::default();
+            let hdc = BeginPaint(hwnd, &mut paint);
+            let mut client = RECT::default();
+            let _ = GetClientRect(hwnd, &mut client);
+            let colors = theme_colors();
+            let (entries, first_entry, selected, scroll) = APP
+                .get()
+                .and_then(|state| state.lock().ok())
+                .map(|state| {
+                    let first_entry =
+                        (state.result_scroll / SCROLL_STEP).saturating_sub(1) as usize;
+                    let visible_count = (client.bottom / SCROLL_STEP + 4).max(4) as usize;
+                    let entries: Vec<FileEntry> = state
+                        .result_rows
+                        .iter()
+                        .skip(first_entry)
+                        .take(visible_count)
+                        .cloned()
+                        .collect();
+                    (
+                        entries,
+                        first_entry,
+                        state.selected_result,
+                        state.result_scroll,
+                    )
+                })
+                .unwrap_or_default();
+            let old_mode = SetBkMode(hdc, TRANSPARENT);
+            let font = GetStockObject(DEFAULT_GUI_FONT);
+            let old_font = SelectObject(hdc, font);
+
+            for (offset, entry) in entries.iter().enumerate() {
+                let index = first_entry + offset;
+                let top = TILE_TOP + index as i32 * SCROLL_STEP - scroll;
+                if top + TILE_HEIGHT < 0 || top > client.bottom {
+                    continue;
+                }
+                let is_selected = selected == Some(index);
+                let fill = if is_selected {
+                    colors.accent
+                } else {
+                    colors.surface
+                };
+                let edge = if is_selected {
+                    colors.accent
+                } else {
+                    colors.border
+                };
+                let brush = CreateSolidBrush(fill);
+                let pen = CreatePen(PS_SOLID, 1, edge);
+                let old_brush = SelectObject(hdc, HGDIOBJ(brush.0));
+                let old_pen = SelectObject(hdc, HGDIOBJ(pen.0));
+                let left = 8;
+                let right = (client.right - 8).max(left + 40);
+                let _ = RoundRect(hdc, left, top, right, top + TILE_HEIGHT, 12, 12);
+
+                let icon_brush = CreateSolidBrush(if is_selected {
+                    COLORREF(0x00ff_ffff)
+                } else {
+                    colors.window
+                });
+                let old_icon_brush = SelectObject(hdc, HGDIOBJ(icon_brush.0));
+                let old_icon_pen = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+                let _ = RoundRect(hdc, left + 14, top + 14, left + 52, top + 52, 9, 9);
+                let _ = SelectObject(hdc, old_icon_pen);
+                let _ = SelectObject(hdc, old_icon_brush);
+
+                let text_color = if is_selected {
+                    COLORREF(0x00ff_ffff)
+                } else {
+                    colors.text
+                };
+                let _ = SetTextColor(hdc, text_color);
+                draw_text(
+                    hdc,
+                    left + 64,
+                    top + 12,
+                    &entry.name,
+                    ((right - left - 175) / 8).max(12) as usize,
+                );
+                let secondary_color = if is_selected {
+                    COLORREF(0x00f0_f0_f0)
+                } else if colors.dark {
+                    COLORREF(0x00b8_b8_b8)
+                } else {
+                    COLORREF(0x006e_6e_6e)
+                };
+                let _ = SetTextColor(hdc, secondary_color);
+                let isolated_path = format!("\u{2066}{}\u{2069}", entry.path);
+                draw_text(
+                    hdc,
+                    left + 64,
+                    top + 39,
+                    &isolated_path,
+                    ((right - left - 170) / 7).max(16) as usize,
+                );
+                let size = format_file_size(entry.size);
+                draw_text(
+                    hdc,
+                    (right - (size.chars().count() as i32 * 8) - 18).max(left + 64),
+                    top + 39,
+                    &size,
+                    16,
+                );
+
+                let _ = SelectObject(hdc, old_pen);
+                let _ = SelectObject(hdc, old_brush);
+                let _ = DeleteObject(HGDIOBJ(pen.0));
+                let _ = DeleteObject(HGDIOBJ(brush.0));
+                let _ = DeleteObject(HGDIOBJ(icon_brush.0));
+            }
+
+            let _ = SelectObject(hdc, old_font);
+            let _ = SetBkMode(hdc, BACKGROUND_MODE(old_mode as u32));
+            let _ = EndPaint(hwnd, &paint);
+            LRESULT(0)
+        }
+        WM_SIZE => {
+            update_scrollbar(hwnd);
+            LRESULT(0)
+        }
+        WM_MOUSEWHEEL => {
+            let delta = ((wparam.0 >> 16) as i16 as i32).signum();
+            scroll_results(hwnd, -delta * SCROLL_STEP * 3);
+            LRESULT(0)
+        }
+        WM_VSCROLL => {
+            let mut info = SCROLLINFO {
+                cbSize: std::mem::size_of::<SCROLLINFO>() as u32,
+                fMask: SIF_ALL,
+                ..Default::default()
+            };
+            let _ = GetScrollInfo(hwnd, SB_VERT, &mut info);
+            let next = match SCROLLBAR_COMMAND((wparam.0 & 0xffff) as i32) {
+                SB_LINEUP => info.nPos - SCROLL_STEP,
+                SB_LINEDOWN => info.nPos + SCROLL_STEP,
+                SB_PAGEUP => info.nPos - info.nPage as i32,
+                SB_PAGEDOWN => info.nPos + info.nPage as i32,
+                SB_THUMBPOSITION | SB_THUMBTRACK => info.nTrackPos,
+                _ => info.nPos,
+            };
+            scroll_results(hwnd, next - info.nPos);
+            LRESULT(0)
+        }
+        WM_LBUTTONUP | WM_LBUTTONDBLCLK => {
+            let y = ((lparam.0 >> 16) as i16 as i32) + current_scroll();
+            if y >= TILE_TOP {
+                let index = ((y - TILE_TOP) / SCROLL_STEP) as usize;
+                if y - (TILE_TOP + index as i32 * SCROLL_STEP) < TILE_HEIGHT {
+                    select_result(hwnd, index);
+                    if message == WM_LBUTTONDBLCLK {
+                        shell::open_selected();
+                    }
+                }
+            }
+            LRESULT(0)
+        }
+        WM_RBUTTONUP => {
+            let y = ((lparam.0 >> 16) as i16 as i32) + current_scroll();
+            if y >= TILE_TOP {
+                let index = ((y - TILE_TOP) / SCROLL_STEP) as usize;
+                if y - (TILE_TOP + index as i32 * SCROLL_STEP) < TILE_HEIGHT {
+                    select_result(hwnd, index);
+                    if let Ok(parent) = GetParent(hwnd) {
+                        if let Err(error) = shell::show_selected_context_menu(parent) {
+                            show_window_creation_error(parent, error);
+                        }
+                    }
+                }
+            }
+            LRESULT(0)
+        }
+        _ => DefWindowProcW(hwnd, message, wparam, lparam),
+    }
+}
+
+fn draw_text(hdc: HDC, x: i32, y: i32, text: &str, max_chars: usize) {
+    let clipped = text.chars().take(max_chars).collect::<String>();
+    let text = wide(&clipped);
+    unsafe {
+        let _ = TextOutW(hdc, x, y, &text[..text.len().saturating_sub(1)]);
+    }
+}
+
+pub(super) fn resize_results(hwnd: HWND) {
+    update_scrollbar(hwnd);
+    unsafe {
+        let _ = InvalidateRect(hwnd, None, true);
+    }
+}
+
+fn update_scrollbar(hwnd: HWND) {
+    let mut client = RECT::default();
+    let _ = unsafe { GetClientRect(hwnd, &mut client) };
+    let Some(app) = APP.get() else { return };
+    let mut app = app.lock().expect("application state");
+    let content_height = TILE_TOP + app.result_rows.len() as i32 * SCROLL_STEP;
+    let max_scroll = (content_height - client.bottom).max(0);
+    app.result_scroll = app.result_scroll.clamp(0, max_scroll);
+    let info = SCROLLINFO {
+        cbSize: std::mem::size_of::<SCROLLINFO>() as u32,
+        fMask: SIF_RANGE | SIF_PAGE | SIF_POS,
+        nMin: 0,
+        nMax: content_height.saturating_sub(1).max(0),
+        nPage: client.bottom.max(0) as u32,
+        nPos: app.result_scroll,
+        ..Default::default()
+    };
+    unsafe {
+        let _ = SetScrollInfo(hwnd, SB_VERT, &info, true);
+    }
+}
+
+fn current_scroll() -> i32 {
+    APP.get()
+        .and_then(|state| state.lock().ok())
+        .map(|state| state.result_scroll)
+        .unwrap_or(0)
+}
+
+fn scroll_results(hwnd: HWND, delta: i32) {
+    if let Some(app) = APP.get() {
+        let mut app = app.lock().expect("application state");
+        app.result_scroll = (app.result_scroll + delta).max(0);
+    }
+    update_scrollbar(hwnd);
+    unsafe {
+        let _ = InvalidateRect(hwnd, None, true);
+    }
+}
+
+fn select_result(hwnd: HWND, index: usize) {
+    let Some(app) = APP.get() else { return };
     {
-        let mut title = wide(&localized(key));
-        let mut column = LVCOLUMNW {
-            mask: LVCF_TEXT | LVCF_WIDTH,
-            cx: width,
-            pszText: PWSTR(title.as_mut_ptr()),
-            iSubItem: index as i32,
-            ..Default::default()
+        let mut app = app.lock().expect("application state");
+        if index >= app.result_rows.len() {
+            return;
+        }
+        app.selected_result = Some(index);
+    }
+    ensure_selection_visible(hwnd, index);
+    unsafe {
+        let _ = InvalidateRect(hwnd, None, true);
+    }
+}
+
+fn ensure_selection_visible(hwnd: HWND, index: usize) {
+    let mut client = RECT::default();
+    let _ = unsafe { GetClientRect(hwnd, &mut client) };
+    let top = TILE_TOP + index as i32 * SCROLL_STEP;
+    let bottom = top + TILE_HEIGHT;
+    let scroll = current_scroll();
+    if top - scroll < 0 {
+        scroll_results(hwnd, top - scroll);
+    } else if bottom - scroll > client.bottom {
+        scroll_results(hwnd, bottom - scroll - client.bottom);
+    }
+}
+
+pub(super) fn move_selection(delta: i32) {
+    let Some(app) = APP.get() else { return };
+    let results = {
+        let mut app = app.lock().expect("application state");
+        if app.result_rows.is_empty() {
+            return;
+        }
+        let last = app.result_rows.len() - 1;
+        let index = app.selected_result.unwrap_or(0);
+        let index = if delta < 0 {
+            index.saturating_sub(delta.unsigned_abs() as usize)
+        } else {
+            (index + delta as usize).min(last)
         };
-        let inserted = unsafe {
-            SendMessageW(
-                list,
-                LVM_INSERTCOLUMNW,
-                WPARAM(index),
-                LPARAM(&mut column as *mut LVCOLUMNW as isize),
-            )
-        };
-        if inserted.0 < 0 {
-            return Err(windows::core::Error::from_win32());
+        app.selected_result = Some(index);
+        app.results
+    };
+    if let Some(results) = results {
+        let results = HWND(results as *mut _);
+        let index = app
+            .lock()
+            .expect("application state")
+            .selected_result
+            .unwrap_or(0);
+        ensure_selection_visible(results, index);
+        unsafe {
+            let _ = InvalidateRect(results, None, true);
         }
     }
-    let header = unsafe { SendMessageW(list, LVM_GETHEADER, WPARAM(0), LPARAM(0)) };
-    if header.0 != 0 {
-        let _ = unsafe { ShowWindow(HWND(header.0 as *mut _), SW_HIDE) };
-    }
-
-    Ok(list)
 }
 
 pub(super) fn schedule_search(hwnd: HWND) {
@@ -89,19 +378,18 @@ pub(super) fn schedule_search(hwnd: HWND) {
 
 pub(super) fn clear_results() {
     let Some(app) = APP.get() else { return };
-    let mut app = app.lock().expect("application state");
-    if let Some(results) = app.results {
-        let _ = unsafe {
-            SendMessageW(
-                HWND(results as *mut _),
-                LVM_DELETEALLITEMS,
-                WPARAM(0),
-                LPARAM(0),
-            )
-        };
+    let (results, status) = {
+        let mut app = app.lock().expect("application state");
+        app.result_rows.clear();
+        app.selected_result = None;
+        app.result_scroll = 0;
+        (app.results, app.status)
+    };
+    if let Some(results) = results {
+        resize_results(HWND(results as *mut _));
     }
-    app.result_rows.clear();
-    if let Some(status) = app.status {
+    if let Some(status) = status {
+        let app = app.lock().expect("application state");
         let text = app
             .locale
             .as_ref()
@@ -160,54 +448,6 @@ pub(super) fn start_search(hwnd: HWND) {
             ),
         );
     }
-}
-
-fn display_results(results: HWND, entries: Vec<FileEntry>) -> Vec<FileEntry> {
-    let _ = unsafe { SendMessageW(results, WM_SETREDRAW, WPARAM(0), LPARAM(0)) };
-    let _ = unsafe { SendMessageW(results, LVM_DELETEALLITEMS, WPARAM(0), LPARAM(0)) };
-    let mut visible_entries = Vec::with_capacity(entries.len());
-    for entry in entries {
-        let mut name = wide(&entry.name);
-        let mut item = LVITEMW {
-            mask: LVIF_TEXT,
-            iItem: visible_entries.len() as i32,
-            pszText: PWSTR(name.as_mut_ptr()),
-            ..Default::default()
-        };
-        let inserted = unsafe {
-            SendMessageW(
-                results,
-                LVM_INSERTITEMW,
-                WPARAM(0),
-                LPARAM(&mut item as *mut LVITEMW as isize),
-            )
-        };
-        if inserted.0 < 0 {
-            continue;
-        }
-
-        for (sub_item, value) in [(1, entry.path.clone()), (2, format_file_size(entry.size))] {
-            let mut value = wide(&value);
-            let mut item = LVITEMW {
-                mask: LVIF_TEXT,
-                iSubItem: sub_item,
-                pszText: PWSTR(value.as_mut_ptr()),
-                ..Default::default()
-            };
-            let _ = unsafe {
-                SendMessageW(
-                    results,
-                    LVM_SETITEMTEXTW,
-                    WPARAM(inserted.0 as usize),
-                    LPARAM(&mut item as *mut LVITEMW as isize),
-                )
-            };
-        }
-        visible_entries.push(entry);
-    }
-    let _ = unsafe { SendMessageW(results, WM_SETREDRAW, WPARAM(1), LPARAM(0)) };
-    let _ = unsafe { InvalidateRect(results, None, true) };
-    visible_entries
 }
 
 fn update_index_status(app: &AppState, count: usize, building: bool) {
@@ -272,25 +512,26 @@ pub(super) fn poll_background(hwnd: HWND) {
                 schedule_search(hwnd);
             }
             BackgroundEvent::SearchComplete { revision, entries } => {
-                let mut app = app.lock().expect("application state");
-                if app.search_revision != revision {
-                    continue;
-                }
-                let Some(results) = app.results else {
-                    continue;
+                let (results, status, empty) = {
+                    let mut app = app.lock().expect("application state");
+                    if app.search_revision != revision {
+                        continue;
+                    }
+                    app.result_rows = entries;
+                    app.selected_result = (!app.result_rows.is_empty()).then_some(0);
+                    app.result_scroll = 0;
+                    (app.results, app.status, app.result_rows.is_empty())
                 };
-                let empty = entries.is_empty();
-                app.result_rows = display_results(HWND(results as *mut _), entries);
-                if let Some(status) = app.status {
+                if let Some(results) = results {
+                    resize_results(HWND(results as *mut _));
+                }
+                if let Some(status) = status {
                     let text = if empty {
-                        app.locale
-                            .as_ref()
-                            .map(|locale| locale.text("no_results"))
-                            .unwrap_or("no_results")
+                        localized("no_results")
                     } else {
-                        ""
+                        String::new()
                     };
-                    set_status_text(status, text, empty);
+                    set_status_text(status, &text, empty);
                 }
             }
         };

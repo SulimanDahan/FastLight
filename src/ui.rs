@@ -28,15 +28,16 @@ use windows::{
         },
         Graphics::{
             Dwm::{
-                DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
-                DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DWM_WINDOW_CORNER_PREFERENCE,
+                DwmSetWindowAttribute, DWMSBT_AUTO, DWMWA_BORDER_COLOR, DWMWA_SYSTEMBACKDROP_TYPE,
+                DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DEFAULT,
+                DWM_SYSTEMBACKDROP_TYPE, DWM_WINDOW_CORNER_PREFERENCE,
             },
             Gdi::{
                 BeginPaint, CreatePen, CreateSolidBrush, DeleteObject, Ellipse, EndPaint, FillRect,
                 GetStockObject, GetSysColor, InvalidateRect, LineTo, MoveToEx, RoundRect,
-                ScreenToClient, SelectObject, SetBkColor, SetBkMode, SetTextColor, TextOutW,
-                BACKGROUND_MODE, COLOR_HIGHLIGHT, DEFAULT_GUI_FONT, HBRUSH, HDC, HGDIOBJ,
-                NULL_BRUSH, PAINTSTRUCT, PS_SOLID, TRANSPARENT,
+                SelectObject, SetBkColor, SetBkMode, SetTextColor, TextOutW, BACKGROUND_MODE,
+                COLOR_HIGHLIGHT, DEFAULT_GUI_FONT, HBRUSH, HDC, HGDIOBJ, NULL_BRUSH, PAINTSTRUCT,
+                PS_SOLID, TRANSPARENT,
             },
         },
         System::LibraryLoader::GetModuleHandleW,
@@ -52,17 +53,11 @@ use windows::{
         UI::{
             Controls::{
                 InitCommonControlsEx, SetWindowTheme, EM_SETCUEBANNER, EM_SETSEL,
-                ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX, LVCF_TEXT, LVCF_WIDTH, LVCOLUMNW,
-                LVHITTESTINFO, LVIF_TEXT, LVIS_SELECTED, LVITEMW, LVM_DELETEALLITEMS,
-                LVM_GETHEADER, LVM_GETNEXTITEM, LVM_HITTEST, LVM_INSERTCOLUMNW, LVM_INSERTITEMW,
-                LVM_SETBKCOLOR, LVM_SETCOLUMNW, LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE,
-                LVM_SETITEMSTATE, LVM_SETITEMTEXTW, LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR,
-                LVNI_SELECTED, LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_REPORT,
-                LVS_SHOWSELALWAYS, LVS_SINGLESEL, NMHDR, NM_DBLCLK, NM_RCLICK,
+                ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX, LVCF_TEXT, LVCOLUMNW, LVM_SETCOLUMNW,
             },
             Input::KeyboardAndMouse::{
                 GetFocus, RegisterHotKey, SetFocus, UnregisterHotKey, MOD_ALT, MOD_NOREPEAT,
-                VK_ESCAPE, VK_RETURN, VK_SPACE,
+                VK_DOWN, VK_ESCAPE, VK_RETURN, VK_SPACE, VK_UP,
             },
             Shell::{
                 Common::ITEMIDLIST, IContextMenu, IContextMenu2, IContextMenu3, IShellFolder,
@@ -81,10 +76,15 @@ mod shell;
 mod theme;
 mod tray;
 
-use results::{create_results_view, poll_background, schedule_search, start_search};
+use results::{
+    create_results_view, move_selection, poll_background, resize_results, schedule_search,
+    start_search,
+};
 use settings::{register_hotkeys, show_user_error, sync_startup_entry};
-use shell::{forward_shell_menu_message, open_selected, show_file_context_menu};
-use theme::{apply_system_theme, search_brush, theme_colors, window_brush};
+use shell::{forward_shell_menu_message, open_selected};
+use theme::{
+    apply_system_theme, search_brush, system_backdrop_enabled, theme_colors, window_brush,
+};
 use tray::{attempt_tray_icon, remove_tray_icon, restore_window, show_tray_menu, toggle_window};
 
 const ID_SEARCH: usize = 100;
@@ -145,6 +145,8 @@ struct AppState {
     index_ready: bool,
     search_revision: u64,
     result_rows: Vec<FileEntry>,
+    selected_result: Option<usize>,
+    result_scroll: i32,
     config: Option<Config>,
     locale: Option<Locale>,
     tray_icon_failures: usize,
@@ -282,6 +284,12 @@ pub fn run() -> windows::core::Result<()> {
                 continue;
             } else if message.wParam.0 as u32 == VK_RETURN.0 as u32 {
                 open_selected();
+                continue;
+            } else if message.wParam.0 as u32 == VK_UP.0 as u32 {
+                move_selection(-1);
+                continue;
+            } else if message.wParam.0 as u32 == VK_DOWN.0 as u32 {
+                move_selection(1);
                 continue;
             }
         }
@@ -466,11 +474,15 @@ unsafe extern "system" fn window_proc(
             LRESULT(0)
         }
         WM_ERASEBKGND => {
-            let hdc = HDC(wparam.0 as *mut _);
-            let mut client = RECT::default();
-            let _ = GetClientRect(hwnd, &mut client);
-            let _ = FillRect(hdc, &client, window_brush());
-            LRESULT(1)
+            if system_backdrop_enabled() {
+                LRESULT(1)
+            } else {
+                let hdc = HDC(wparam.0 as *mut _);
+                let mut client = RECT::default();
+                let _ = GetClientRect(hwnd, &mut client);
+                let _ = FillRect(hdc, &client, window_brush());
+                LRESULT(1)
+            }
         }
         WM_PAINT => {
             let mut paint = PAINTSTRUCT::default();
@@ -538,50 +550,45 @@ unsafe extern "system" fn window_proc(
             let width = (lparam.0 as u32 & 0xffff) as i32;
             let height = ((lparam.0 as u32 >> 16) & 0xffff) as i32;
             let list_width = (width - CONTENT_MARGIN * 2).max(100);
-            if let Some(state) = APP.get() {
-                let state = state.lock().expect("application state");
-                if let Some(search) = state.search {
-                    let _ = SetWindowPos(
-                        HWND(search as *mut _),
-                        HWND::default(),
-                        SEARCH_INPUT_LEFT,
-                        SEARCH_INPUT_TOP,
-                        (width - SEARCH_INPUT_LEFT - CONTENT_MARGIN).max(100),
-                        SEARCH_INPUT_HEIGHT,
-                        SWP_NOZORDER,
-                    );
-                }
-                if let Some(results) = state.results {
-                    let results = HWND(results as *mut _);
-                    let _ = SetWindowPos(
-                        results,
-                        HWND::default(),
-                        CONTENT_MARGIN,
-                        RESULTS_TOP,
-                        list_width,
-                        (height - RESULTS_TOP - BOTTOM_MARGIN).max(100),
-                        SWP_NOZORDER,
-                    );
-                    let _ = SendMessageW(results, LVM_SETCOLUMNWIDTH, WPARAM(0), LPARAM(320));
-                    let _ = SendMessageW(
-                        results,
-                        LVM_SETCOLUMNWIDTH,
-                        WPARAM(1),
-                        LPARAM((list_width - 420).max(160) as isize),
-                    );
-                    let _ = SendMessageW(results, LVM_SETCOLUMNWIDTH, WPARAM(2), LPARAM(100));
-                }
-                if let Some(status) = state.status {
-                    let _ = SetWindowPos(
-                        HWND(status as *mut _),
-                        HWND::default(),
-                        CONTENT_MARGIN,
-                        RESULTS_TOP,
-                        list_width,
-                        (height - RESULTS_TOP - BOTTOM_MARGIN).max(40),
-                        SWP_NOZORDER,
-                    );
-                }
+            let (search, results, status) = APP
+                .get()
+                .and_then(|state| state.lock().ok())
+                .map(|state| (state.search, state.results, state.status))
+                .unwrap_or_default();
+            if let Some(search) = search {
+                let _ = SetWindowPos(
+                    HWND(search as *mut _),
+                    HWND::default(),
+                    SEARCH_INPUT_LEFT,
+                    SEARCH_INPUT_TOP,
+                    (width - SEARCH_INPUT_LEFT - CONTENT_MARGIN).max(100),
+                    SEARCH_INPUT_HEIGHT,
+                    SWP_NOZORDER,
+                );
+            }
+            if let Some(results) = results {
+                let results = HWND(results as *mut _);
+                let _ = SetWindowPos(
+                    results,
+                    HWND::default(),
+                    CONTENT_MARGIN,
+                    RESULTS_TOP,
+                    list_width,
+                    (height - RESULTS_TOP - BOTTOM_MARGIN).max(100),
+                    SWP_NOZORDER,
+                );
+                resize_results(results);
+            }
+            if let Some(status) = status {
+                let _ = SetWindowPos(
+                    HWND(status as *mut _),
+                    HWND::default(),
+                    CONTENT_MARGIN,
+                    RESULTS_TOP,
+                    list_width,
+                    (height - RESULTS_TOP - BOTTOM_MARGIN).max(40),
+                    SWP_NOZORDER,
+                );
             }
             LRESULT(0)
         }
@@ -600,8 +607,13 @@ unsafe extern "system" fn window_proc(
             let hdc = HDC(wparam.0 as *mut _);
             let colors = theme_colors();
             let _ = SetTextColor(hdc, colors.text);
-            let _ = SetBkColor(hdc, colors.window);
-            LRESULT(window_brush().0 as isize)
+            if system_backdrop_enabled() {
+                let _ = SetBkMode(hdc, TRANSPARENT);
+                LRESULT(GetStockObject(NULL_BRUSH).0 as isize)
+            } else {
+                let _ = SetBkColor(hdc, colors.window);
+                LRESULT(window_brush().0 as isize)
+            }
         }
         WM_COMMAND => {
             let command_id = (wparam.0 & 0xffff) as usize;
@@ -612,25 +624,6 @@ unsafe extern "system" fn window_proc(
                 && (notification == EN_SETFOCUS as u16 || notification == EN_KILLFOCUS as u16)
             {
                 let _ = InvalidateRect(hwnd, None, false);
-            }
-            LRESULT(0)
-        }
-        WM_NOTIFY => {
-            if lparam.0 != 0 {
-                let notification = &*(lparam.0 as *const NMHDR);
-                if notification.idFrom == ID_RESULTS {
-                    if notification.code == NM_DBLCLK {
-                        open_selected();
-                    } else if notification.code == NM_RCLICK {
-                        let results = notification.hwndFrom;
-                        let mut point = POINT::default();
-                        if let Err(error) = GetCursorPos(&mut point) {
-                            show_window_creation_error(hwnd, error);
-                        } else if let Err(error) = show_file_context_menu(hwnd, results, point) {
-                            show_window_creation_error(hwnd, error);
-                        }
-                    }
-                }
             }
             LRESULT(0)
         }

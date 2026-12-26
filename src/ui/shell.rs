@@ -3,21 +3,10 @@ use super::*;
 pub(super) fn open_selected() {
     let Some(app) = APP.get() else { return };
     let app = app.lock().expect("application state");
-    let Some(results) = app.results else { return };
-    let results = HWND(results as *mut _);
-    let selected = unsafe {
-        SendMessageW(
-            results,
-            LVM_GETNEXTITEM,
-            WPARAM(usize::MAX),
-            LPARAM(LVNI_SELECTED as isize),
-        )
-        .0 as i32
-    };
-    if selected < 0 {
+    let Some(selected) = app.selected_result else {
         return;
-    }
-    let Some(entry) = app.result_rows.get(selected as usize) else {
+    };
+    let Some(entry) = app.result_rows.get(selected) else {
         return;
     };
     let path = wide(&entry.path);
@@ -33,53 +22,17 @@ pub(super) fn open_selected() {
     }
 }
 
-pub(super) fn show_file_context_menu(
-    hwnd: HWND,
-    results: HWND,
-    mut point: POINT,
-) -> windows::core::Result<()> {
-    if !unsafe { ScreenToClient(results, &mut point) }.as_bool() {
-        return Err(windows::core::Error::from_win32());
-    }
-    let mut hit = LVHITTESTINFO {
-        pt: point,
-        ..Default::default()
-    };
-    let selected = unsafe {
-        SendMessageW(
-            results,
-            LVM_HITTEST,
-            WPARAM(0),
-            LPARAM(&mut hit as *mut LVHITTESTINFO as isize),
-        )
-        .0 as i32
-    };
-    if selected < 0 {
-        return Ok(());
-    }
-
-    let mut item = LVITEMW {
-        state: LVIS_SELECTED,
-        stateMask: LVIS_SELECTED,
-        ..Default::default()
-    };
-    let _ = unsafe {
-        SendMessageW(
-            results,
-            LVM_SETITEMSTATE,
-            WPARAM(selected as usize),
-            LPARAM(&mut item as *mut LVITEMW as isize),
-        )
-    };
-
+pub(super) fn show_selected_context_menu(hwnd: HWND) -> windows::core::Result<()> {
     let Some(path) = APP
         .get()
         .and_then(|state| state.lock().ok())
         .and_then(|state| {
-            state
-                .result_rows
-                .get(selected as usize)
-                .map(|entry| entry.path.clone())
+            state.selected_result.and_then(|selected| {
+                state
+                    .result_rows
+                    .get(selected)
+                    .map(|entry| entry.path.clone())
+            })
         })
     else {
         return Ok(());

@@ -12,6 +12,7 @@ pub(super) struct ThemeColors {
 
 struct ThemeState {
     colors: ThemeColors,
+    system_backdrop: bool,
     window_brush: isize,
     search_brush: isize,
 }
@@ -23,6 +24,7 @@ fn system_theme() -> &'static Mutex<ThemeState> {
         let colors = current_theme_colors();
         Mutex::new(ThemeState {
             colors,
+            system_backdrop: false,
             window_brush: unsafe { CreateSolidBrush(colors.window).0 as isize },
             search_brush: unsafe { CreateSolidBrush(colors.surface).0 as isize },
         })
@@ -31,6 +33,13 @@ fn system_theme() -> &'static Mutex<ThemeState> {
 
 pub(super) fn theme_colors() -> ThemeColors {
     system_theme().lock().expect("application theme").colors
+}
+
+pub(super) fn system_backdrop_enabled() -> bool {
+    system_theme()
+        .lock()
+        .expect("application theme")
+        .system_backdrop
 }
 
 pub(super) fn window_brush() -> HBRUSH {
@@ -122,13 +131,24 @@ pub(super) fn apply_system_theme(hwnd: HWND) {
             (&dark_mode as *const i32).cast(),
             std::mem::size_of_val(&dark_mode) as u32,
         );
-        let corner: DWM_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND;
+        let corner: DWM_WINDOW_CORNER_PREFERENCE = DWMWCP_DEFAULT;
         let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWA_WINDOW_CORNER_PREFERENCE,
             (&corner as *const DWM_WINDOW_CORNER_PREFERENCE).cast(),
             std::mem::size_of_val(&corner) as u32,
         );
+        let backdrop: DWM_SYSTEMBACKDROP_TYPE = DWMSBT_AUTO;
+        let backdrop_result = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_SYSTEMBACKDROP_TYPE,
+            (&backdrop as *const DWM_SYSTEMBACKDROP_TYPE).cast(),
+            std::mem::size_of_val(&backdrop) as u32,
+        );
+        system_theme()
+            .lock()
+            .expect("application theme")
+            .system_backdrop = backdrop_result.is_ok();
         let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWA_BORDER_COLOR,
@@ -144,24 +164,6 @@ pub(super) fn apply_system_theme(hwnd: HWND) {
     {
         let results = HWND(results as *mut _);
         unsafe {
-            let _ = SendMessageW(
-                results,
-                LVM_SETBKCOLOR,
-                WPARAM(0),
-                LPARAM(colors.window.0 as isize),
-            );
-            let _ = SendMessageW(
-                results,
-                LVM_SETTEXTBKCOLOR,
-                WPARAM(0),
-                LPARAM(colors.window.0 as isize),
-            );
-            let _ = SendMessageW(
-                results,
-                LVM_SETTEXTCOLOR,
-                WPARAM(0),
-                LPARAM(colors.text.0 as isize),
-            );
             let _ = InvalidateRect(results, None, true);
             let _ = InvalidateRect(hwnd, None, true);
         }
