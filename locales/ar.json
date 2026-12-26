@@ -22,5 +22,6 @@
   "follow_system_language": "اتباع لغة النظام",
   "start_with_windows": "التشغيل مع Windows",
   "start_minimized": "البدء في علبة النظام",
+  "close_to_tray": "الإبقاء على التطبيق في الخلفية عند الإغلاق",
   "app_name": "Fast Light"
 }

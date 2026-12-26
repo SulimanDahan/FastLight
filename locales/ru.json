@@ -22,5 +22,6 @@
   "follow_system_language": "Использовать язык системы",
   "start_with_windows": "Запускать вместе с Windows",
   "start_minimized": "Запускать свёрнутым в область уведомлений",
+  "close_to_tray": "Оставаться в фоне после закрытия",
   "app_name": "Fast Light"
 }

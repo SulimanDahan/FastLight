@@ -14,6 +14,7 @@ pub struct Config {
     pub hotkey: String,
     pub start_with_windows: bool,
     pub start_minimized: bool,
+    pub close_to_tray: bool,
 }
 
 impl Default for Config {
@@ -25,6 +26,7 @@ impl Default for Config {
             hotkey: "Alt+Space".to_owned(),
             start_with_windows: true,
             start_minimized: true,
+            close_to_tray: true,
         }
     }
 }
@@ -54,6 +56,7 @@ impl Config {
             hotkey: json_string(&text, "hotkey").unwrap_or_else(|| "Alt+Space".to_owned()),
             start_with_windows: json_bool(&text, "startWithWindows").unwrap_or(true),
             start_minimized: json_bool(&text, "startMinimizedToTray").unwrap_or(true),
+            close_to_tray: json_bool(&text, "closeToTrayOnClose").unwrap_or(true),
         })
     }
 
@@ -63,8 +66,11 @@ impl Config {
         let language = escape_json(&self.language);
         let hotkey = escape_json(&self.hotkey);
         let content = format!(
-            "{{\n  \"language\": \"{language}\",\n  \"followSystemLanguage\": {},\n  \"hotkey\": \"{hotkey}\",\n  \"startWithWindows\": {},\n  \"startMinimizedToTray\": {}\n}}\n",
-            self.follow_system_language, self.start_with_windows, self.start_minimized
+            "{{\n  \"language\": \"{language}\",\n  \"followSystemLanguage\": {},\n  \"hotkey\": \"{hotkey}\",\n  \"startWithWindows\": {},\n  \"startMinimizedToTray\": {},\n  \"closeToTrayOnClose\": {}\n}}\n",
+            self.follow_system_language,
+            self.start_with_windows,
+            self.start_minimized,
+            self.close_to_tray
         );
         fs::write(path, content)
     }

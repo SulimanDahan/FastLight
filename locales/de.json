@@ -22,5 +22,6 @@
   "follow_system_language": "Systemsprache verwenden",
   "start_with_windows": "Mit Windows starten",
   "start_minimized": "Minimiert im Infobereich starten",
+  "close_to_tray": "Beim Schließen im Hintergrund weiterlaufen",
   "app_name": "Fast Light"
 }

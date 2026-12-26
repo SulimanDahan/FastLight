@@ -22,5 +22,6 @@
   "follow_system_language": "Seguir el idioma del sistema",
   "start_with_windows": "Iniciar con Windows",
   "start_minimized": "Iniciar minimizado en la bandeja",
+  "close_to_tray": "Seguir ejecutándose en segundo plano al cerrar",
   "app_name": "Fast Light"
 }

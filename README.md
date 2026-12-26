@@ -54,11 +54,12 @@ The configuration file is a flat JSON object at `%APPDATA%\FastLight\config.json
   "followSystemLanguage": true,
   "hotkey": "Alt+Space",
   "startWithWindows": true,
-  "startMinimizedToTray": true
+  "startMinimizedToTray": true,
+  "closeToTrayOnClose": true
 }
 ```
 
-Missing keys receive defaults. Locale resources are flat JSON objects in `locales/*.json`; keys are looked up by the UI and fallback to the key itself if a translation is unavailable.
+Missing keys receive defaults. `startWithWindows` controls whether Fast Light is registered to launch at sign-in. `closeToTrayOnClose` controls whether closing the window keeps the app in the notification area (`true`) or exits completely (`false`). Locale resources are flat JSON objects in `locales/*.json`; keys are looked up by the UI and fallback to the key itself if a translation is unavailable.
 
 ### Validation
 
@@ -81,7 +82,7 @@ On a non-Windows host, `cargo test` still validates index/search unit tests wher
 - Alt+Space and Ctrl+Alt+F global show/hide shortcuts; conflicting registrations are reported.
 - A notification-area icon keeps the app running when its window is minimized or closed; registration is retried if Explorer is not ready and restored after Explorer restarts.
 - Right-click a result to open the native Windows Shell context menu.
-- The Settings menu changes the interface language or follows Windows, and toggles Windows startup and minimized startup; changes are saved in `%APPDATA%\FastLight\config.json`.
+- The Settings menu is available from the window and the notification-area icon. It changes the interface language or follows Windows, toggles launch at sign-in and minimized startup, and chooses whether closing the window keeps Fast Light in the background or exits completely; changes are saved in `%APPDATA%\FastLight\config.json`.
 - Windows startup integration is enabled by default and launches Fast Light hidden in the notification area. The `startWithWindows` and `startMinimizedToTray` values in `%APPDATA%\FastLight\config.json` control this behavior. Because the app requests administrator privileges, Windows may require UAC confirmation at sign-in; if elevation is canceled or blocked, it cannot create a tray icon.
 - UTF-8 external locale resources for Arabic, English, French, German, Spanish, Chinese, Russian, Turkish, Persian, Urdu, and Hindi. The Windows UI language selects the initial locale; RTL window layout is enabled for Arabic, Persian, and Urdu.
 - Double-click a result to open the indexed path.

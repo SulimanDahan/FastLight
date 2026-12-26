@@ -22,5 +22,6 @@
   "follow_system_language": "Sistem dilini izle",
   "start_with_windows": "Windows ile başlat",
   "start_minimized": "Sistem tepsisinde küçültülmüş başlat",
+  "close_to_tray": "Kapatıldığında arka planda çalışmaya devam et",
   "app_name": "Fast Light"
 }

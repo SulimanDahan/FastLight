@@ -91,6 +91,7 @@ const MENU_FOLLOW_SYSTEM: usize = 2000;
 const MENU_LANGUAGE_FIRST: usize = 2100;
 const MENU_START_WITH_WINDOWS: usize = 2200;
 const MENU_START_MINIMIZED: usize = 2201;
+const MENU_CLOSE_TO_TRAY: usize = 2202;
 const HOTKEY_PRIMARY: i32 = 1;
 const HOTKEY_BACKUP: i32 = 2;
 thread_local! {
@@ -471,12 +472,28 @@ fn refresh_settings_menu(hwnd: HWND) -> windows::core::Result<()> {
 fn create_settings_menu(locale: &Locale, config: &Config) -> windows::core::Result<HMENU> {
     unsafe {
         let menu = CreateMenu()?;
+        let settings = match create_settings_submenu(locale, config) {
+            Ok(settings) => settings,
+            Err(error) => {
+                let _ = DestroyMenu(menu);
+                return Err(error);
+            }
+        };
+        if let Err(error) = append_submenu(menu, settings, locale.text("settings")) {
+            let _ = DestroyMenu(settings);
+            let _ = DestroyMenu(menu);
+            return Err(error);
+        }
+        Ok(menu)
+    }
+}
+
+fn create_settings_submenu(locale: &Locale, config: &Config) -> windows::core::Result<HMENU> {
+    unsafe {
+        let settings = CreatePopupMenu()?;
         let result = (|| -> windows::core::Result<()> {
-            let settings = CreatePopupMenu()?;
-            append_submenu(menu, settings, locale.text("settings"))?;
             let languages = CreatePopupMenu()?;
             append_submenu(settings, languages, locale.text("language"))?;
-
             append_menu_text(
                 languages,
                 MF_STRING
@@ -500,35 +517,33 @@ fn create_settings_menu(locale: &Locale, config: &Config) -> windows::core::Resu
             }
 
             AppendMenuW(settings, MF_SEPARATOR, 0, PCWSTR::null())?;
-            append_menu_text(
-                settings,
-                MF_STRING
-                    | if config.start_with_windows {
-                        MF_CHECKED
-                    } else {
-                        MF_UNCHECKED
-                    },
-                MENU_START_WITH_WINDOWS,
-                locale.text("start_with_windows"),
-            )?;
-            append_menu_text(
-                settings,
-                MF_STRING
-                    | if config.start_minimized {
-                        MF_CHECKED
-                    } else {
-                        MF_UNCHECKED
-                    },
-                MENU_START_MINIMIZED,
-                locale.text("start_minimized"),
-            )?;
+            for (id, checked, key) in [
+                (
+                    MENU_START_WITH_WINDOWS,
+                    config.start_with_windows,
+                    "start_with_windows",
+                ),
+                (
+                    MENU_START_MINIMIZED,
+                    config.start_minimized,
+                    "start_minimized",
+                ),
+                (MENU_CLOSE_TO_TRAY, config.close_to_tray, "close_to_tray"),
+            ] {
+                append_menu_text(
+                    settings,
+                    MF_STRING | if checked { MF_CHECKED } else { MF_UNCHECKED },
+                    id,
+                    locale.text(key),
+                )?;
+            }
             Ok(())
         })();
         if let Err(error) = result {
-            let _ = DestroyMenu(menu);
+            let _ = DestroyMenu(settings);
             return Err(error);
         }
-        Ok(menu)
+        Ok(settings)
     }
 }
 
@@ -575,8 +590,11 @@ fn handle_settings_command(hwnd: HWND, command_id: usize) {
         && command_id < MENU_LANGUAGE_FIRST + LANGUAGES.len()
     {
         change_language(hwnd, Some(LANGUAGES[command_id - MENU_LANGUAGE_FIRST].0));
-    } else if command_id == MENU_START_WITH_WINDOWS || command_id == MENU_START_MINIMIZED {
-        toggle_startup_setting(hwnd, command_id);
+    } else if command_id == MENU_START_WITH_WINDOWS
+        || command_id == MENU_START_MINIMIZED
+        || command_id == MENU_CLOSE_TO_TRAY
+    {
+        toggle_config_setting(hwnd, command_id);
     }
 }
 
@@ -613,7 +631,7 @@ fn change_language(hwnd: HWND, language: Option<&str>) {
     refresh_localized_ui(hwnd);
 }
 
-fn toggle_startup_setting(hwnd: HWND, command_id: usize) {
+fn toggle_config_setting(hwnd: HWND, command_id: usize) {
     let Some(app) = APP.get() else {
         return;
     };
@@ -624,29 +642,33 @@ fn toggle_startup_setting(hwnd: HWND, command_id: usize) {
         .clone()
         .expect("application config");
     let mut updated = previous.clone();
-    if command_id == MENU_START_WITH_WINDOWS {
-        updated.start_with_windows = !updated.start_with_windows;
-    } else {
-        updated.start_minimized = !updated.start_minimized;
+    match command_id {
+        MENU_START_WITH_WINDOWS => updated.start_with_windows = !updated.start_with_windows,
+        MENU_START_MINIMIZED => updated.start_minimized = !updated.start_minimized,
+        MENU_CLOSE_TO_TRAY => updated.close_to_tray = !updated.close_to_tray,
+        _ => return,
     }
     if let Err(error) = updated.save() {
         show_user_error(hwnd, &localized("app_name"), &error.to_string());
         return;
     }
-    if let Err(error) = sync_startup_entry(&updated) {
-        let mut message = error.to_string();
-        if let Err(rollback_error) = previous.save() {
-            message.push_str(&format!(
-                "\nCould not restore the previous settings: {rollback_error}"
-            ));
+    let startup_setting_changed = command_id != MENU_CLOSE_TO_TRAY;
+    if startup_setting_changed {
+        if let Err(error) = sync_startup_entry(&updated) {
+            let mut message = error.to_string();
+            if let Err(rollback_error) = previous.save() {
+                message.push_str(&format!(
+                    "\nCould not restore the previous settings: {rollback_error}"
+                ));
+            }
+            if let Err(rollback_error) = sync_startup_entry(&previous) {
+                message.push_str(&format!(
+                    "\nCould not restore the previous Windows startup entry: {rollback_error}"
+                ));
+            }
+            show_user_error(hwnd, &localized("app_name"), &message);
+            return;
         }
-        if let Err(rollback_error) = sync_startup_entry(&previous) {
-            message.push_str(&format!(
-                "\nCould not restore the previous Windows startup entry: {rollback_error}"
-            ));
-        }
-        show_user_error(hwnd, &localized("app_name"), &message);
-        return;
     }
     app.lock().expect("application state").config = Some(updated);
     if let Err(error) = refresh_settings_menu(hwnd) {
@@ -962,7 +984,20 @@ unsafe extern "system" fn window_proc(
             LRESULT(0)
         }
         WM_CLOSE => {
-            let _ = ShowWindow(hwnd, SW_HIDE);
+            let close_to_tray = APP
+                .get()
+                .expect("application state")
+                .lock()
+                .expect("application state")
+                .config
+                .as_ref()
+                .expect("application config")
+                .close_to_tray;
+            if close_to_tray {
+                let _ = ShowWindow(hwnd, SW_HIDE);
+            } else {
+                let _ = DestroyWindow(hwnd);
+            }
             LRESULT(0)
         }
         WM_INITMENUPOPUP | WM_DRAWITEM | WM_MEASUREITEM | WM_MENUCHAR => {
@@ -1419,8 +1454,38 @@ fn show_tray_menu(hwnd: HWND) {
     };
     let show_label = wide(&localized("show"));
     let exit_label = wide(&localized("exit"));
-    let menu_result = unsafe {
+    let settings = {
+        let app = APP
+            .get()
+            .expect("application state")
+            .lock()
+            .expect("application state");
+        let locale = app.locale.as_ref().expect("application locale");
+        let config = app.config.as_ref().expect("application config");
+        create_settings_submenu(locale, config)
+    };
+    let settings = match settings {
+        Ok(settings) => settings,
+        Err(error) => {
+            let _ = unsafe { DestroyMenu(menu) };
+            show_window_creation_error(hwnd, error);
+            return;
+        }
+    };
+    let settings_text = localized("settings");
+    let settings_result = unsafe {
         AppendMenuW(menu, MF_STRING, TRAY_MENU_SHOW, PCWSTR(show_label.as_ptr()))
+            .and_then(|_| AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null()))
+            .and_then(|_| append_submenu(menu, settings, &settings_text))
+    };
+    if let Err(error) = settings_result {
+        let _ = unsafe { DestroyMenu(settings) };
+        let _ = unsafe { DestroyMenu(menu) };
+        show_window_creation_error(hwnd, error);
+        return;
+    }
+    let menu_result = unsafe {
+        AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null())
             .and_then(|_| AppendMenuW(menu, MF_STRING, TRAY_MENU_EXIT, PCWSTR(exit_label.as_ptr())))
     };
     if let Err(error) = menu_result {
@@ -1458,7 +1523,7 @@ fn show_tray_menu(hwnd: HWND) {
         TRAY_MENU_EXIT => unsafe {
             let _ = DestroyWindow(hwnd);
         },
-        _ => {}
+        _ => handle_settings_command(hwnd, command),
     }
 }
 

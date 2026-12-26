@@ -22,5 +22,6 @@
   "follow_system_language": "सिस्टम भाषा का अनुसरण करें",
   "start_with_windows": "Windows के साथ शुरू करें",
   "start_minimized": "ट्रे में छोटा करके शुरू करें",
+  "close_to_tray": "बंद करने पर पृष्ठभूमि में चलता रहे",
   "app_name": "Fast Light"
 }

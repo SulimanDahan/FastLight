@@ -22,5 +22,6 @@
   "follow_system_language": "Follow System Language",
   "start_with_windows": "Start with Windows",
   "start_minimized": "Start Minimized to Tray",
+  "close_to_tray": "Keep running in background when closed",
   "app_name": "Fast Light"
 }

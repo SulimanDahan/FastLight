@@ -22,5 +22,6 @@
   "follow_system_language": "پیروی از زبان سیستم",
   "start_with_windows": "شروع همراه ویندوز",
   "start_minimized": "شروع در سینی سیستم",
+  "close_to_tray": "پس از بستن، در پس‌زمینه اجرا بماند",
   "app_name": "Fast Light"
 }
