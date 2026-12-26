@@ -15,6 +15,14 @@ pub struct Locale {
 }
 
 impl Locale {
+    /// Creates a minimal locale when the external locale files are unavailable.
+    pub fn fallback(code: &str) -> Self {
+        Self {
+            code: code.to_owned(),
+            strings: HashMap::new(),
+        }
+    }
+
     /// Loads a locale JSON file beside the executable or in the current directory.
     pub fn load(code: &str) -> io::Result<Self> {
         let path = locale_directory()?.join(format!("{code}.json"));

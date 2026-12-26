@@ -242,13 +242,24 @@ impl Drop for ComApartment {
 }
 
 pub fn run() -> windows::core::Result<()> {
+    unsafe {
+        if let Ok(existing) = FindWindowW(w!("FastLightWindow"), PCWSTR::null()) {
+            if !existing.is_invalid() {
+                let _ = PostMessageW(existing, WM_APP + 3, WPARAM(0), LPARAM(0));
+                return Ok(());
+            }
+        }
+    }
+
     let config = Config::load().map_err(|error| {
         windows::core::Error::new(
             windows::core::HRESULT(0x8000_4005u32 as i32),
             error.to_string(),
         )
     })?;
-    sync_startup_entry(&config)?;
+    // Startup registration is optional. A registry restriction must not prevent
+    // the application from opening or registering its tray/hotkey.
+    let _ = sync_startup_entry(&config);
     let _com_apartment = ComApartment::initialize()?;
     let start_hidden = std::env::args_os().any(|argument| argument == "--background");
     let language = if config.follow_system_language || config.language.is_empty() {
@@ -256,7 +267,9 @@ pub fn run() -> windows::core::Result<()> {
     } else {
         config.language.clone()
     };
-    let locale = Locale::load(&language).or_else(|_| Locale::load("en"))?;
+    let locale = Locale::load(&language)
+        .or_else(|_| Locale::load("en"))
+        .unwrap_or_else(|_| Locale::fallback(&language));
     let background = BackgroundService::start().map_err(|error| {
         windows::core::Error::new(
             windows::core::HRESULT(0x8000_4005u32 as i32),
@@ -656,6 +669,10 @@ unsafe extern "system" fn window_proc(
                 WM_RBUTTONUP | WM_CONTEXTMENU => show_tray_menu(hwnd),
                 _ => {}
             }
+            LRESULT(0)
+        }
+        message if message == WM_APP + 3 => {
+            restore_window(hwnd);
             LRESULT(0)
         }
         message if TASKBAR_CREATED_MESSAGE.get() == Some(&message) => {
