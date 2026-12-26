@@ -47,7 +47,7 @@ fn add_tray_icon(hwnd: HWND) -> windows::core::Result<()> {
     Ok(())
 }
 
-pub(super) fn attempt_tray_icon(hwnd: HWND) {
+pub(super) fn attempt_tray_icon(hwnd: HWND) -> bool {
     match add_tray_icon(hwnd) {
         Ok(()) => {
             let _ = unsafe { KillTimer(hwnd, TIMER_TRAY_RETRY) };
@@ -56,6 +56,7 @@ pub(super) fn attempt_tray_icon(hwnd: HWND) {
                 app.tray_icon_failures = 0;
                 app.tray_error_shown = false;
             }
+            true
         }
         Err(error) => {
             let (failures, should_show_error) = if let Some(app) = APP.get() {
@@ -75,7 +76,7 @@ pub(super) fn attempt_tray_icon(hwnd: HWND) {
                 let _ = unsafe { ShowWindow(hwnd, SW_SHOW) };
                 center_window(hwnd, true);
                 show_window_creation_error(hwnd, windows::core::Error::from_win32());
-                return;
+                return false;
             }
 
             // A tray notification can fail during Explorer startup or when the
@@ -92,6 +93,7 @@ pub(super) fn attempt_tray_icon(hwnd: HWND) {
                 // blocking error every time tray setup is retried.
                 let _ = error;
             }
+            false
         }
     }
 }

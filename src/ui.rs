@@ -384,7 +384,10 @@ fn create_main_window(instance: HINSTANCE, start_hidden: bool) -> windows::core:
     } else {
         true
     };
-    attempt_tray_icon(hwnd);
+    let tray_ready = attempt_tray_icon(hwnd);
+    if start_hidden && !tray_ready {
+        restore_window(hwnd);
+    }
     let hotkey = APP
         .get()
         .expect("application initialized")
@@ -673,7 +676,9 @@ unsafe extern "system" fn window_proc(
                     let _ = KillTimer(hwnd, TIMER_SEARCH);
                     start_search(hwnd);
                 }
-                TIMER_TRAY_RETRY => attempt_tray_icon(hwnd),
+                TIMER_TRAY_RETRY => {
+                    let _ = attempt_tray_icon(hwnd);
+                }
                 _ => {}
             }
             LRESULT(0)
