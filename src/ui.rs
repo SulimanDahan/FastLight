@@ -33,9 +33,10 @@ use windows::{
             },
             Gdi::{
                 BeginPaint, CreatePen, CreateSolidBrush, DeleteObject, Ellipse, EndPaint, FillRect,
-                GetSysColor, InvalidateRect, LineTo, MoveToEx, RoundRect, ScreenToClient,
-                SelectObject, SetBkColor, SetTextColor, COLOR_HIGHLIGHT, HBRUSH, HDC, HGDIOBJ,
-                PAINTSTRUCT, PS_SOLID,
+                GetStockObject, GetSysColor, InvalidateRect, LineTo, MoveToEx, RoundRect,
+                ScreenToClient, SelectObject, SetBkColor, SetBkMode, SetTextColor, TextOutW,
+                BACKGROUND_MODE, COLOR_HIGHLIGHT, DEFAULT_GUI_FONT, HBRUSH, HDC, HGDIOBJ,
+                NULL_BRUSH, PAINTSTRUCT, PS_SOLID, TRANSPARENT,
             },
         },
         System::LibraryLoader::GetModuleHandleW,
@@ -60,8 +61,8 @@ use windows::{
                 LVS_SHOWSELALWAYS, LVS_SINGLESEL, NMHDR, NM_DBLCLK, NM_RCLICK,
             },
             Input::KeyboardAndMouse::{
-                RegisterHotKey, SetFocus, UnregisterHotKey, MOD_ALT, MOD_NOREPEAT, VK_ESCAPE,
-                VK_RETURN, VK_SPACE,
+                GetFocus, RegisterHotKey, SetFocus, UnregisterHotKey, MOD_ALT, MOD_NOREPEAT,
+                VK_ESCAPE, VK_RETURN, VK_SPACE,
             },
             Shell::{
                 Common::ITEMIDLIST, IContextMenu, IContextMenu2, IContextMenu3, IShellFolder,
@@ -88,6 +89,16 @@ use tray::{attempt_tray_icon, remove_tray_icon, restore_window, show_tray_menu, 
 
 const ID_SEARCH: usize = 100;
 const ID_RESULTS: usize = 101;
+const WINDOW_WIDTH: i32 = 820;
+const WINDOW_HEIGHT: i32 = 540;
+const CONTENT_MARGIN: i32 = 28;
+const SEARCH_TOP: i32 = 58;
+const SEARCH_HEIGHT: i32 = 56;
+const SEARCH_INPUT_LEFT: i32 = 76;
+const SEARCH_INPUT_TOP: i32 = SEARCH_TOP + 6;
+const SEARCH_INPUT_HEIGHT: i32 = SEARCH_HEIGHT - 12;
+const RESULTS_TOP: i32 = SEARCH_TOP + SEARCH_HEIGHT + 16;
+const BOTTOM_MARGIN: i32 = 24;
 const TIMER_INDEX: usize = 1;
 const TIMER_SEARCH: usize = 2;
 const SEARCH_DEBOUNCE_MS: u32 = 200;
@@ -347,8 +358,8 @@ fn create_main_window(instance: HINSTANCE, start_hidden: bool) -> windows::core:
             style,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
-            780,
-            460,
+            WINDOW_WIDTH,
+            WINDOW_HEIGHT,
             HWND::default(),
             HMENU::default(),
             instance,
@@ -391,10 +402,10 @@ unsafe extern "system" fn window_proc(
                 w!("EDIT"),
                 w!(""),
                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
-                68,
-                22,
-                688,
-                44,
+                SEARCH_INPUT_LEFT,
+                SEARCH_INPUT_TOP,
+                WINDOW_WIDTH - SEARCH_INPUT_LEFT - CONTENT_MARGIN,
+                SEARCH_INPUT_HEIGHT,
                 hwnd,
                 HMENU(ID_SEARCH as *mut _),
                 HINSTANCE::default(),
@@ -407,6 +418,10 @@ unsafe extern "system" fn window_proc(
                     return LRESULT(-1);
                 }
             };
+            if let Err(error) = SetWindowTheme(edit, w!("Explorer"), PCWSTR::null()) {
+                show_window_creation_error(hwnd, error);
+                return LRESULT(-1);
+            }
             let results = match create_results_view(hwnd) {
                 Ok(results) => results,
                 Err(error) => {
@@ -463,18 +478,55 @@ unsafe extern "system" fn window_proc(
             let mut client = RECT::default();
             let _ = GetClientRect(hwnd, &mut client);
             let colors = theme_colors();
-            let pen = CreatePen(PS_SOLID, 1, colors.accent);
+            let search_focused = APP
+                .get()
+                .and_then(|state| state.lock().ok())
+                .and_then(|state| state.search)
+                .is_some_and(|search| HWND(search as *mut _) == GetFocus());
+            let border_color = if search_focused {
+                colors.accent
+            } else {
+                colors.border
+            };
+            let border_width = if search_focused { 2 } else { 1 };
+            let border_pen = CreatePen(PS_SOLID, border_width, border_color);
+            let icon_pen = CreatePen(PS_SOLID, 2, colors.accent);
+            let font = GetStockObject(DEFAULT_GUI_FONT);
+            let old_font = SelectObject(hdc, font);
+            let old_mode = SetBkMode(hdc, TRANSPARENT);
+            let _ = SetTextColor(hdc, colors.text);
+            let title = wide(&localized("app_name"));
+            let _ = TextOutW(
+                hdc,
+                CONTENT_MARGIN,
+                22,
+                &title[..title.len().saturating_sub(1)],
+            );
             let old_brush = SelectObject(hdc, HGDIOBJ(search_brush().0));
-            let old_pen = SelectObject(hdc, HGDIOBJ(pen.0));
+            let old_pen = SelectObject(hdc, HGDIOBJ(border_pen.0));
 
-            let _ = RoundRect(hdc, 24, 18, client.right - 24, 70, 12, 12);
-            let _ = Ellipse(hdc, 40, 31, 56, 47);
-            let _ = MoveToEx(hdc, 53, 45, None);
-            let _ = LineTo(hdc, 60, 52);
+            let _ = RoundRect(
+                hdc,
+                CONTENT_MARGIN,
+                SEARCH_TOP,
+                client.right - CONTENT_MARGIN,
+                SEARCH_TOP + SEARCH_HEIGHT,
+                16,
+                16,
+            );
+            let _ = SelectObject(hdc, HGDIOBJ(icon_pen.0));
+            let old_icon_brush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+            let _ = Ellipse(hdc, 44, SEARCH_TOP + 17, 60, SEARCH_TOP + 33);
+            let _ = MoveToEx(hdc, 57, SEARCH_TOP + 30, None);
+            let _ = LineTo(hdc, 64, SEARCH_TOP + 37);
 
+            let _ = SelectObject(hdc, old_icon_brush);
             let _ = SelectObject(hdc, old_pen);
             let _ = SelectObject(hdc, old_brush);
-            let _ = DeleteObject(HGDIOBJ(pen.0));
+            let _ = SelectObject(hdc, old_font);
+            let _ = SetBkMode(hdc, BACKGROUND_MODE(old_mode as u32));
+            let _ = DeleteObject(HGDIOBJ(border_pen.0));
+            let _ = DeleteObject(HGDIOBJ(icon_pen.0));
             let _ = EndPaint(hwnd, &paint);
             LRESULT(0)
         }
@@ -485,17 +537,17 @@ unsafe extern "system" fn window_proc(
             }
             let width = (lparam.0 as u32 & 0xffff) as i32;
             let height = ((lparam.0 as u32 >> 16) & 0xffff) as i32;
-            let list_width = (width - 32).max(100);
+            let list_width = (width - CONTENT_MARGIN * 2).max(100);
             if let Some(state) = APP.get() {
                 let state = state.lock().expect("application state");
                 if let Some(search) = state.search {
                     let _ = SetWindowPos(
                         HWND(search as *mut _),
                         HWND::default(),
-                        68,
-                        22,
-                        (width - 92).max(100),
-                        44,
+                        SEARCH_INPUT_LEFT,
+                        SEARCH_INPUT_TOP,
+                        (width - SEARCH_INPUT_LEFT - CONTENT_MARGIN).max(100),
+                        SEARCH_INPUT_HEIGHT,
                         SWP_NOZORDER,
                     );
                 }
@@ -504,10 +556,10 @@ unsafe extern "system" fn window_proc(
                     let _ = SetWindowPos(
                         results,
                         HWND::default(),
-                        24,
-                        86,
+                        CONTENT_MARGIN,
+                        RESULTS_TOP,
                         list_width,
-                        (height - 110).max(100),
+                        (height - RESULTS_TOP - BOTTOM_MARGIN).max(100),
                         SWP_NOZORDER,
                     );
                     let _ = SendMessageW(results, LVM_SETCOLUMNWIDTH, WPARAM(0), LPARAM(320));
@@ -523,10 +575,10 @@ unsafe extern "system" fn window_proc(
                     let _ = SetWindowPos(
                         HWND(status as *mut _),
                         HWND::default(),
-                        24,
-                        112,
+                        CONTENT_MARGIN,
+                        RESULTS_TOP,
                         list_width,
-                        (height - 134).max(40),
+                        (height - RESULTS_TOP - BOTTOM_MARGIN).max(40),
                         SWP_NOZORDER,
                     );
                 }
@@ -556,6 +608,10 @@ unsafe extern "system" fn window_proc(
             let notification = ((wparam.0 >> 16) & 0xffff) as u16;
             if command_id == ID_SEARCH && notification == EN_CHANGE as u16 {
                 schedule_search(hwnd);
+            } else if command_id == ID_SEARCH
+                && (notification == EN_SETFOCUS as u16 || notification == EN_KILLFOCUS as u16)
+            {
+                let _ = InvalidateRect(hwnd, None, false);
             }
             LRESULT(0)
         }
@@ -690,10 +746,10 @@ fn center_window(hwnd: HWND, show: bool) {
         let _ = SetWindowPos(
             hwnd,
             HWND_TOP,
-            (width - 780).max(0) / 2,
-            (height - 460).max(0) / 2,
-            780,
-            460,
+            (width - WINDOW_WIDTH).max(0) / 2,
+            (height - WINDOW_HEIGHT).max(0) / 2,
+            WINDOW_WIDTH,
+            WINDOW_HEIGHT,
             flags,
         );
     }

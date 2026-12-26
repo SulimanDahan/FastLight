@@ -11,10 +11,10 @@ pub(super) fn create_results_view(parent: HWND) -> windows::core::Result<HWND> {
                 | WS_VSCROLL
                 | WS_TABSTOP
                 | WINDOW_STYLE(LVS_REPORT | LVS_SHOWSELALWAYS | LVS_SINGLESEL),
-            24,
-            86,
-            732,
-            342,
+            CONTENT_MARGIN,
+            RESULTS_TOP,
+            WINDOW_WIDTH - CONTENT_MARGIN * 2,
+            WINDOW_HEIGHT - RESULTS_TOP - BOTTOM_MARGIN,
             parent,
             HMENU(ID_RESULTS as *mut _),
             HINSTANCE::default(),

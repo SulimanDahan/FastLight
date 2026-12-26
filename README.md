@@ -1,6 +1,6 @@
 # Fast Light
 
-Fast Light is a native Win32 file-search prototype written in Rust. It uses Windows Common Controls 6 with the Explorer visual style, rounded DWM window corners, and the system accent color for a Windows 10/11-native appearance. It enumerates NTFS records through `FSCTL_ENUM_USN_DATA`, builds an in-memory filename index, and searches Unicode filenames without filesystem access in the query path.
+Fast Light is a native Win32 file-search prototype written in Rust. Its floating search window uses a Windows 10/11-inspired layout, Windows Common Controls 6 with the Explorer visual style, rounded DWM corners, and the system accent color. It enumerates NTFS records through `FSCTL_ENUM_USN_DATA`, builds an in-memory filename index, and searches Unicode filenames without filesystem access in the query path.
 
 ## Build on Windows
 
@@ -26,7 +26,12 @@ Fast Light is a native Win32 application with a small, intentionally independent
 | `src/mft.rs` | Opens NTFS volumes and enumerates filenames with `FSCTL_GET_NTFS_VOLUME_DATA` and `FSCTL_ENUM_USN_DATA`. |
 | `src/indexer.rs` | Reconstructs full paths from NTFS parent references and represents indexed files. |
 | `src/search.rs` | Builds the in-memory FST/trigram index and performs normalized, cancellable searches. |
-| `src/ui.rs` | Owns the Win32 window, message loop, result view, hotkeys, tray icon, and settings commands; it submits searches to `BackgroundService` and renders its events. |
+| `src/ui.rs` | Owns the Win32 window, message loop, hotkeys, and shared UI state. |
+| `src/ui/results.rs` | Creates the results view, debounces searches, and renders background events. |
+| `src/ui/settings.rs` | Builds the settings menu and applies language, appearance, startup, and hotkey changes. |
+| `src/ui/theme.rs` | Reads the configured/system appearance and applies colors and DWM attributes. |
+| `src/ui/tray.rs` | Manages the notification-area icon and its menu. |
+| `src/ui/shell.rs` | Opens selected files and forwards native Windows Shell context-menu messages. |
 | `src/config.rs` | Loads and saves `%APPDATA%\FastLight\config.json`. |
 | `src/i18n.rs` | Loads external locale JSON, detects the Windows UI language, and identifies RTL locales. |
 | `build.rs` | Copies locale resources into the build output and embeds the Windows application manifest. |
