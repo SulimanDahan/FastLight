@@ -1,6 +1,6 @@
 # Fast Light
 
-Fast Light is a native Win32 file-search prototype written in Rust. It enumerates NTFS records through `FSCTL_ENUM_USN_DATA`, builds an in-memory filename index, and searches Unicode filenames without filesystem access in the query path.
+Fast Light is a native Win32 file-search prototype written in Rust. It uses Windows Common Controls 6 with the Explorer visual style, rounded DWM window corners, and the system accent color for a Windows 10/11-native appearance. It enumerates NTFS records through `FSCTL_ENUM_USN_DATA`, builds an in-memory filename index, and searches Unicode filenames without filesystem access in the query path.
 
 ## Build on Windows
 
@@ -22,27 +22,28 @@ Fast Light is a native Win32 application with a small, intentionally independent
 | Module | Responsibility |
 | --- | --- |
 | `src/main.rs` | Defines the Windows/non-Windows entry points and startup error handling. |
+| `src/background.rs` | Owns indexing/search workers, search cancellation, and the event channel exposed to the UI. |
 | `src/mft.rs` | Opens NTFS volumes and enumerates filenames with `FSCTL_GET_NTFS_VOLUME_DATA` and `FSCTL_ENUM_USN_DATA`. |
 | `src/indexer.rs` | Reconstructs full paths from NTFS parent references and represents indexed files. |
 | `src/search.rs` | Builds the in-memory FST/trigram index and performs normalized, cancellable searches. |
-| `src/ui.rs` | Owns the Win32 window, message loop, result view, hotkeys, tray icon, and settings commands. |
+| `src/ui.rs` | Owns the Win32 window, message loop, result view, hotkeys, tray icon, and settings commands; it submits searches to `BackgroundService` and renders its events. |
 | `src/config.rs` | Loads and saves `%APPDATA%\FastLight\config.json`. |
 | `src/i18n.rs` | Loads external locale JSON, detects the Windows UI language, and identifies RTL locales. |
 | `build.rs` | Copies locale resources into the build output and embeds the Windows application manifest. |
 
 ### Index and search flow
 
-1. `mft::enumerate_all_volumes` sends progress and errors back to the UI channel while scanning drives C: through Z:.
+1. `BackgroundService` starts `mft::enumerate_all_volumes` on an indexing worker and exposes its progress/error events to the UI.
 2. `mft::enumerate_volume` opens each available volume and reads USN records in batches.
 3. `indexer::build_paths` resolves every file-reference number to its parent chain and produces a complete Windows path.
 4. `search::SearchIndex::replace` stores the entries and builds a prefix FST plus a trigram candidate map.
-5. The UI debounces input, runs searches on a background thread, and replaces result rows when the search completes.
+5. The UI debounces input and submits query/revision pairs to `BackgroundService`, which performs cancellable searches and publishes results; the UI only updates the result rows.
 
 Searches normalize text before matching. The normalizer lowercases Unicode text, removes Arabic diacritics, and maps common Arabic letter variants. Queries use a prefix FST for fast starts-with matching, trigram intersections for substring matching, and `*`/`?` wildcard matching.
 
 ### Threading model
 
-The UI message loop, indexing worker, and search workers communicate with crossbeam channels. The search worker receives a shared cancellation flag and periodically checks it. When a newer query starts, the UI cancels the older search before the debounced search timer launches it again.
+The UI owns a `BackgroundService` handle but does not create worker threads or access the search index. The service runs indexing and search independently, communicates through crossbeam events, and owns the shared cancellation flag. When a newer query starts, the service cancels the older search before starting the replacement.
 
 ### Configuration
 
@@ -52,7 +53,7 @@ The configuration file is a flat JSON object at `%APPDATA%\FastLight\config.json
 {
   "language": "en",
   "followSystemLanguage": true,
-  "hotkey": "Alt+Space",
+  "hotkey": "DoubleAlt",
   "startWithWindows": true,
   "startMinimizedToTray": true,
   "closeToTrayOnClose": true
@@ -80,7 +81,7 @@ On a non-Windows host, `cargo test` still validates index/search unit tests wher
 - Indexing progress reports the live NTFS record count and the final search-index build stage; path reconstruction and index construction avoid repeated filename allocations where possible.
 - In-memory prefix FST and trigram candidate index, case-insensitive search, wildcard matching, and Arabic diacritic/Alef/Yeh/Teh Marbuta normalization.
 - Debounced, cancellable background searches; result rows include the file name, path, and size.
-- Alt+Space and Ctrl+Alt+F global show/hide shortcuts; conflicting registrations are reported.
+- Global show/hide shortcuts are selectable: Alt+Space, double-press Ctrl, double-press Shift, or double-press Alt (default). The double-tap listener only activates the selected modifier shortcut.
 - A notification-area icon keeps the app running when its window is minimized or closed; registration is retried if Explorer is not ready and restored after Explorer restarts.
 - Right-click a result to open the native Windows Shell context menu.
 - The window has no menu bar. Settings are available from the notification-area icon; they change the interface language or follow Windows, toggle launch at sign-in and minimized startup, and choose whether closing the window keeps Fast Light in the background or exits completely. Changes are saved in `%APPDATA%\FastLight\config.json`.
@@ -91,6 +92,6 @@ On a non-Windows host, `cargo test` still validates index/search unit tests wher
 
 ## Limitations
 
-This initial version does not yet include continuous USN-journal change tracking, hotkey customization, fuzzy/transliteration search, or clipboard actions. Performance targets (including one million records in under one second, sub-5 ms search, and under 15 MB idle memory) require measurement on supported Windows hardware and are not guaranteed here.
+This initial version does not yet include continuous USN-journal change tracking, fuzzy/transliteration search, or clipboard actions. Performance targets (including one million records in under one second, sub-5 ms search, and under 15 MB idle memory) require measurement on supported Windows hardware and are not guaranteed here.
 
 The Windows target can be type-checked in this workspace, but its runtime behavior still needs verification on Windows.

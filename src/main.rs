@@ -7,7 +7,9 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 #[cfg(windows)]
+mod background;
 mod config;
+mod hotkey;
 #[cfg(windows)]
 mod i18n;
 mod indexer;

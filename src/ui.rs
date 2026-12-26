@@ -5,23 +5,20 @@
 //! worker threads.
 
 use crate::{
+    background::{BackgroundEvent, BackgroundService},
     config::Config,
+    hotkey::{modifier_from_virtual_key, DoubleModifier, DoubleTapState},
     i18n::Locale,
     indexer::{format_file_size, format_modified_time, FileEntry},
-    mft,
-    search::SearchIndex,
 };
-use crossbeam_channel::{unbounded, Receiver};
 use std::{
     cell::RefCell,
     ffi::OsStr,
     os::windows::ffi::OsStrExt,
     sync::{
-        atomic::{AtomicBool, AtomicIsize, Ordering},
-        Arc, Mutex, OnceLock,
+        atomic::{AtomicIsize, Ordering},
+        Mutex, OnceLock,
     },
-    thread,
-    time::{Duration, Instant},
 };
 use windows::{
     core::{w, Interface, PCSTR, PCWSTR, PWSTR},
@@ -54,19 +51,18 @@ use windows::{
         },
         UI::{
             Controls::{
-                InitCommonControlsEx, EM_SETCUEBANNER, EM_SETSEL, ICC_LISTVIEW_CLASSES,
-                INITCOMMONCONTROLSEX, LVCF_TEXT, LVCF_WIDTH, LVCOLUMNW, LVHITTESTINFO, LVIF_TEXT,
-                LVIS_SELECTED, LVITEMW, LVM_DELETEALLITEMS, LVM_GETHEADER, LVM_GETNEXTITEM,
-                LVM_HITTEST, LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETBKCOLOR, LVM_SETCOLUMNW,
-                LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMSTATE,
-                LVM_SETITEMTEXTW, LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR, LVNI_SELECTED,
-                LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_REPORT, LVS_SHOWSELALWAYS,
-                LVS_SINGLESEL, NMHDR, NM_DBLCLK, NM_RCLICK,
+                InitCommonControlsEx, SetWindowTheme, EM_SETCUEBANNER, EM_SETSEL,
+                ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX, LVCF_TEXT, LVCF_WIDTH, LVCOLUMNW,
+                LVHITTESTINFO, LVIF_TEXT, LVIS_SELECTED, LVITEMW, LVM_DELETEALLITEMS,
+                LVM_GETHEADER, LVM_GETNEXTITEM, LVM_HITTEST, LVM_INSERTCOLUMNW, LVM_INSERTITEMW,
+                LVM_SETBKCOLOR, LVM_SETCOLUMNW, LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE,
+                LVM_SETITEMSTATE, LVM_SETITEMTEXTW, LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR,
+                LVNI_SELECTED, LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_REPORT,
+                LVS_SHOWSELALWAYS, LVS_SINGLESEL, NMHDR, NM_DBLCLK, NM_RCLICK,
             },
             Input::KeyboardAndMouse::{
-                RegisterHotKey, SetFocus, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT,
-                MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, VK_ESCAPE, VK_F, VK_LCONTROL, VK_LMENU,
-                VK_LSHIFT, VK_RCONTROL, VK_RETURN, VK_RMENU, VK_RSHIFT, VK_SPACE,
+                RegisterHotKey, SetFocus, UnregisterHotKey, MOD_ALT, MOD_NOREPEAT, VK_ESCAPE,
+                VK_RETURN, VK_SPACE,
             },
             Shell::{
                 Common::ITEMIDLIST, IContextMenu, IContextMenu2, IContextMenu3, IShellFolder,
@@ -108,10 +104,12 @@ const THEME_MODES: [(&str, &str); 3] = [
     ("dark", "theme_dark"),
 ];
 const HOTKEY_PRIMARY: i32 = 1;
-const HOTKEY_BACKUP: i32 = 2;
-const HOTKEY_PRESETS: [&str; 4] = ["Alt+Space", "Ctrl+Alt+F", "Ctrl+Space", "Ctrl+Shift+Space"];
-const DOUBLE_TAP_INTERVAL: Duration = Duration::from_millis(350);
-const MAX_MODIFIER_TAP_DURATION: Duration = Duration::from_millis(300);
+const HOTKEY_PRESETS: [(&str, &str); 4] = [
+    ("Alt+Space", "hotkey_alt_space"),
+    ("DoubleCtrl", "hotkey_double_ctrl"),
+    ("DoubleShift", "hotkey_double_shift"),
+    ("DoubleAlt", "hotkey_double_alt"),
+];
 thread_local! {
     static ACTIVE_SHELL_MENU: RefCell<Option<(Option<IContextMenu2>, Option<IContextMenu3>)>> =
         RefCell::new(None);
@@ -121,31 +119,14 @@ struct AppState {
     search: Option<isize>,
     results: Option<isize>,
     status: Option<isize>,
-    index: Arc<SearchIndex>,
-    receiver: Option<Receiver<IndexMessage>>,
-    search_sender: Option<crossbeam_channel::Sender<SearchMessage>>,
-    search_receiver: Option<Receiver<SearchMessage>>,
+    background: Option<BackgroundService>,
+    index_ready: bool,
     search_revision: u64,
-    active_search: Option<Arc<AtomicBool>>,
     result_rows: Vec<FileEntry>,
     config: Option<Config>,
     locale: Option<Locale>,
     tray_icon_failures: usize,
     tray_error_shown: bool,
-}
-
-pub enum IndexMessage {
-    Progress(usize),
-    Building(usize),
-    Complete(SearchIndex),
-    Error(String),
-}
-
-enum SearchMessage {
-    Complete {
-        revision: u64,
-        entries: Vec<FileEntry>,
-    },
 }
 
 static APP: OnceLock<Mutex<AppState>> = OnceLock::new();
@@ -154,6 +135,7 @@ static TASKBAR_CREATED_MESSAGE: OnceLock<u32> = OnceLock::new();
 static DOUBLE_TAP_STATE: OnceLock<Mutex<DoubleTapState>> = OnceLock::new();
 static KEYBOARD_HOOK: AtomicIsize = AtomicIsize::new(0);
 static FLOATING_WINDOW: AtomicIsize = AtomicIsize::new(0);
+static ACTIVE_DOUBLE_HOTKEY: AtomicIsize = AtomicIsize::new(0);
 
 #[derive(Clone, Copy)]
 struct ThemeColors {
@@ -169,99 +151,6 @@ struct ThemeState {
     colors: ThemeColors,
     window_brush: isize,
     search_brush: isize,
-}
-
-#[derive(Default)]
-struct DoubleTapState {
-    down: [bool; 6],
-    tap_eligible: [bool; 6],
-    double_candidate: [bool; 6],
-    pressed_at: [Option<Instant>; 6],
-    last_tap: [Option<Instant>; 3],
-}
-
-impl DoubleTapState {
-    fn process(&mut self, virtual_key: u32, key_down: bool, now: Instant) -> bool {
-        let Some(key_index) = modifier_key_index(virtual_key) else {
-            if key_down {
-                self.last_tap.fill(None);
-                for index in 0..self.down.len() {
-                    if self.down[index] {
-                        self.tap_eligible[index] = false;
-                        self.double_candidate[index] = false;
-                    }
-                }
-            }
-            return false;
-        };
-        let group = key_index / 2;
-
-        if key_down {
-            if self.down[key_index] {
-                return false;
-            }
-            let another_modifier_is_down = self
-                .down
-                .iter()
-                .enumerate()
-                .any(|(index, down)| *down && index != key_index);
-            if another_modifier_is_down {
-                self.last_tap.fill(None);
-                for index in 0..self.down.len() {
-                    if self.down[index] {
-                        self.tap_eligible[index] = false;
-                        self.double_candidate[index] = false;
-                    }
-                }
-                self.tap_eligible[key_index] = false;
-                self.double_candidate[key_index] = false;
-            } else {
-                for other_group in 0..self.last_tap.len() {
-                    if other_group != group {
-                        self.last_tap[other_group] = None;
-                    }
-                }
-                self.double_candidate[key_index] = self.last_tap[group]
-                    .is_some_and(|last_tap| now.duration_since(last_tap) <= DOUBLE_TAP_INTERVAL);
-                self.last_tap[group] = None;
-                self.tap_eligible[key_index] = true;
-            }
-            self.down[key_index] = true;
-            self.pressed_at[key_index] = Some(now);
-            return false;
-        }
-
-        if !self.down[key_index] {
-            return false;
-        }
-        self.down[key_index] = false;
-        let duration = self.pressed_at[key_index]
-            .take()
-            .map(|pressed| now.duration_since(pressed));
-        let tapped = self.tap_eligible[key_index]
-            && duration.is_some_and(|duration| duration <= MAX_MODIFIER_TAP_DURATION);
-        let double_tap = tapped && self.double_candidate[key_index];
-        if tapped && !double_tap {
-            self.last_tap[group] = Some(now);
-        } else {
-            self.last_tap[group] = None;
-        }
-        self.tap_eligible[key_index] = false;
-        self.double_candidate[key_index] = false;
-        double_tap
-    }
-}
-
-fn modifier_key_index(virtual_key: u32) -> Option<usize> {
-    match virtual_key {
-        value if value == VK_LCONTROL.0 as u32 => Some(0),
-        value if value == VK_RCONTROL.0 as u32 => Some(1),
-        value if value == VK_LMENU.0 as u32 => Some(2),
-        value if value == VK_RMENU.0 as u32 => Some(3),
-        value if value == VK_LSHIFT.0 as u32 => Some(4),
-        value if value == VK_RSHIFT.0 as u32 => Some(5),
-        _ => None,
-    }
 }
 
 unsafe extern "system" fn low_level_keyboard_proc(
@@ -280,8 +169,14 @@ unsafe extern "system" fn low_level_keyboard_proc(
                     .get_or_init(|| Mutex::new(DoubleTapState::default()))
                     .lock()
                     .expect("double-tap state")
-                    .process(event.vkCode, key_down, Instant::now());
-                if triggered {
+                    .process(
+                        modifier_from_virtual_key(event.vkCode),
+                        key_down,
+                        std::time::Instant::now(),
+                    );
+                if triggered.is_some_and(|modifier| {
+                    modifier.mode() == ACTIVE_DOUBLE_HOTKEY.load(Ordering::Relaxed)
+                }) {
                     let hwnd = FLOATING_WINDOW.load(Ordering::Relaxed);
                     if hwnd != 0 {
                         let _ = PostMessageW(
@@ -491,27 +386,20 @@ pub fn run() -> windows::core::Result<()> {
         config.language.clone()
     };
     let locale = Locale::load(&language).or_else(|_| Locale::load("en"))?;
-    let (sender, receiver) = unbounded();
-    let (search_sender, search_receiver) = unbounded();
+    let background = BackgroundService::start().map_err(|error| {
+        windows::core::Error::new(
+            windows::core::HRESULT(0x8000_4005u32 as i32),
+            error.to_string(),
+        )
+    })?;
     *APP.get_or_init(|| Mutex::new(AppState::default()))
         .lock()
         .expect("application state") = AppState {
-        receiver: Some(receiver),
-        search_sender: Some(search_sender),
-        search_receiver: Some(search_receiver),
+        background: Some(background),
         config: Some(config),
         locale: Some(locale),
         ..Default::default()
     };
-    thread::Builder::new()
-        .name("FastLight-MFT".to_owned())
-        .spawn(move || mft::enumerate_all_volumes(sender))
-        .map_err(|error| {
-            windows::core::Error::new(
-                windows::core::HRESULT(0x8000_4005u32 as i32),
-                error.to_string(),
-            )
-        })?;
 
     let instance = unsafe { GetModuleHandleW(None)? }.into();
     let hwnd = create_main_window(instance, start_hidden)?;
@@ -804,7 +692,7 @@ fn create_settings_submenu(locale: &Locale, config: &Config) -> windows::core::R
             AppendMenuW(settings, MF_SEPARATOR, 0, PCWSTR::null())?;
             let hotkeys = CreatePopupMenu()?;
             let hotkey_result = (|| -> windows::core::Result<()> {
-                for (index, preset) in HOTKEY_PRESETS.iter().enumerate() {
+                for (index, (preset, label)) in HOTKEY_PRESETS.iter().enumerate() {
                     append_menu_text(
                         hotkeys,
                         MF_STRING
@@ -814,7 +702,7 @@ fn create_settings_submenu(locale: &Locale, config: &Config) -> windows::core::R
                                 MF_UNCHECKED
                             },
                         MENU_HOTKEY_FIRST + index,
-                        preset,
+                        locale.text(label),
                     )?;
                 }
                 Ok(())
@@ -905,7 +793,7 @@ fn handle_settings_command(hwnd: HWND, command_id: usize) {
     } else if (MENU_THEME_FIRST..MENU_THEME_FIRST + THEME_MODES.len()).contains(&command_id) {
         set_appearance(hwnd, THEME_MODES[command_id - MENU_THEME_FIRST].0);
     } else if (MENU_HOTKEY_FIRST..MENU_HOTKEY_FIRST + HOTKEY_PRESETS.len()).contains(&command_id) {
-        set_hotkey(hwnd, HOTKEY_PRESETS[command_id - MENU_HOTKEY_FIRST]);
+        set_hotkey(hwnd, HOTKEY_PRESETS[command_id - MENU_HOTKEY_FIRST].0);
     } else if [
         MENU_START_WITH_WINDOWS,
         MENU_START_MINIMIZED,
@@ -920,57 +808,40 @@ fn handle_settings_command(hwnd: HWND, command_id: usize) {
     }
 }
 
-fn hotkey_definition(hotkey: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
-    match hotkey {
-        "Alt+Space" => Some((MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32)),
-        "Ctrl+Alt+F" => Some((MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_F.0 as u32)),
-        "Ctrl+Space" => Some((MOD_CONTROL | MOD_NOREPEAT, VK_SPACE.0 as u32)),
-        "Ctrl+Shift+Space" => Some((MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, VK_SPACE.0 as u32)),
-        _ => None,
-    }
-}
-
 fn register_hotkeys(hwnd: HWND, hotkey: &str) -> windows::core::Result<()> {
-    let (modifiers, key) = hotkey_definition(hotkey).ok_or_else(|| {
-        windows::core::Error::new(
-            windows::core::HRESULT(0x8000_4005u32 as i32),
-            format!("Unsupported hotkey: {hotkey}"),
-        )
-    })?;
     unsafe {
         let _ = UnregisterHotKey(hwnd, HOTKEY_PRIMARY);
-        let _ = UnregisterHotKey(hwnd, HOTKEY_BACKUP);
+    }
+    ACTIVE_DOUBLE_HOTKEY.store(0, Ordering::Relaxed);
+    if let Some(state) = DOUBLE_TAP_STATE.get() {
+        *state.lock().expect("double-tap state") = DoubleTapState::default();
     }
 
-    match unsafe { RegisterHotKey(hwnd, HOTKEY_PRIMARY, modifiers, key) } {
-        Ok(()) => {
-            if hotkey != "Ctrl+Alt+F" {
-                if let Err(error) = unsafe {
-                    RegisterHotKey(
-                        hwnd,
-                        HOTKEY_BACKUP,
-                        MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
-                        VK_F.0 as u32,
-                    )
-                } {
-                    show_user_error(hwnd, &localized("app_name"), &error.to_string());
-                }
-            }
+    match hotkey {
+        "Alt+Space" => unsafe {
+            RegisterHotKey(
+                hwnd,
+                HOTKEY_PRIMARY,
+                MOD_ALT | MOD_NOREPEAT,
+                VK_SPACE.0 as u32,
+            )
+        },
+        "DoubleCtrl" => {
+            ACTIVE_DOUBLE_HOTKEY.store(DoubleModifier::Control.mode(), Ordering::Relaxed);
             Ok(())
         }
-        Err(error) => {
-            if hotkey != "Ctrl+Alt+F" {
-                let _ = unsafe {
-                    RegisterHotKey(
-                        hwnd,
-                        HOTKEY_BACKUP,
-                        MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
-                        VK_F.0 as u32,
-                    )
-                };
-            }
-            Err(error)
+        "DoubleShift" => {
+            ACTIVE_DOUBLE_HOTKEY.store(DoubleModifier::Shift.mode(), Ordering::Relaxed);
+            Ok(())
         }
+        "DoubleAlt" => {
+            ACTIVE_DOUBLE_HOTKEY.store(DoubleModifier::Alt.mode(), Ordering::Relaxed);
+            Ok(())
+        }
+        _ => Err(windows::core::Error::new(
+            windows::core::HRESULT(0x8000_4005u32 as i32),
+            format!("Unsupported hotkey: {hotkey}"),
+        )),
     }
 }
 
@@ -1390,7 +1261,7 @@ unsafe extern "system" fn window_proc(
             }
             LRESULT(0)
         }
-        WM_HOTKEY => {
+        WM_HOTKEY | WM_DOUBLE_MODIFIER_TAP => {
             toggle_window(hwnd);
             LRESULT(0)
         }
@@ -1414,8 +1285,7 @@ unsafe extern "system" fn window_proc(
         WM_TIMER => {
             match wparam.0 {
                 TIMER_INDEX => {
-                    poll_index(hwnd);
-                    poll_search_results();
+                    poll_background(hwnd);
                 }
                 TIMER_SEARCH => {
                     let _ = KillTimer(hwnd, TIMER_SEARCH);
@@ -1451,19 +1321,16 @@ unsafe extern "system" fn window_proc(
         }
         WM_DESTROY => {
             let _ = UnregisterHotKey(hwnd, HOTKEY_PRIMARY);
-            let _ = UnregisterHotKey(hwnd, HOTKEY_BACKUP);
+            uninstall_keyboard_hook();
             remove_tray_icon(hwnd);
             let _ = KillTimer(hwnd, TIMER_INDEX);
             let _ = KillTimer(hwnd, TIMER_SEARCH);
             let _ = KillTimer(hwnd, TIMER_TRAY_RETRY);
             if let Some(state) = APP.get() {
-                if let Some(search) = state
-                    .lock()
-                    .expect("application state")
-                    .active_search
-                    .take()
+                if let Some(background) =
+                    state.lock().expect("application state").background.as_ref()
                 {
-                    search.store(true, Ordering::Relaxed);
+                    background.cancel_search();
                 }
             }
             PostQuitMessage(0);
@@ -1494,6 +1361,7 @@ fn create_results_view(parent: HWND) -> windows::core::Result<HWND> {
             None,
         )
     }?;
+    unsafe { SetWindowTheme(list, w!("Explorer"), PCWSTR::null())? };
     let extended_style = LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER;
     let _ = unsafe {
         SendMessageW(
@@ -1548,8 +1416,8 @@ fn schedule_search(hwnd: HWND) {
     if let Some(app) = APP.get() {
         let mut app = app.lock().expect("application state");
         app.search_revision = app.search_revision.wrapping_add(1);
-        if let Some(active_search) = app.active_search.take() {
-            active_search.store(true, Ordering::Relaxed);
+        if let Some(background) = app.background.as_ref() {
+            background.cancel_search();
         }
     }
 
@@ -1587,7 +1455,7 @@ fn start_search(hwnd: HWND) {
     let Some(app) = APP.get() else { return };
     let search = {
         let app = app.lock().expect("application state");
-        if app.receiver.is_some() {
+        if !app.index_ready {
             return;
         }
         let Some(search) = app.search else { return };
@@ -1605,20 +1473,7 @@ fn start_search(hwnd: HWND) {
         return;
     }
 
-    let (index, revision, cancelled, sender) = {
-        let mut app = app.lock().expect("application state");
-        let Some(sender) = app.search_sender.clone() else {
-            return;
-        };
-        let cancelled = Arc::new(AtomicBool::new(false));
-        app.active_search = Some(Arc::clone(&cancelled));
-        (
-            Arc::clone(&app.index),
-            app.search_revision,
-            cancelled,
-            sender,
-        )
-    };
+    let revision = app.lock().expect("application state").search_revision;
     if let Some(status) = APP
         .get()
         .and_then(|state| state.lock().ok())
@@ -1626,38 +1481,17 @@ fn start_search(hwnd: HWND) {
     {
         set_status_text(status, &localized("searching_query"), true);
     }
-
-    let worker_cancelled = Arc::clone(&cancelled);
-    let result = thread::Builder::new()
-        .name("FastLight-Search".to_owned())
-        .spawn(move || {
-            let Some(mut entries) = index.results_cancellable(&query, 1000, &worker_cancelled)
-            else {
-                return;
-            };
-            for entry in &mut entries {
-                if worker_cancelled.load(Ordering::Relaxed) {
-                    return;
-                }
-                if !entry.is_directory {
-                    entry.size = std::fs::metadata(&entry.path)
-                        .ok()
-                        .map(|metadata| metadata.len());
-                }
-            }
-            if !worker_cancelled.load(Ordering::Relaxed) {
-                let _ = sender.send(SearchMessage::Complete { revision, entries });
-            }
-        });
-
-    if let Err(error) = result {
-        cancelled.store(true, Ordering::Relaxed);
-        if let Some(app) = APP.get() {
-            let mut app = app.lock().expect("application state");
-            if app.search_revision == revision {
-                app.active_search = None;
-            }
+    let result = {
+        let app = app.lock().expect("application state");
+        match app.background.as_ref() {
+            Some(background) => background.search(query, revision),
+            None => Err(std::io::Error::new(
+                std::io::ErrorKind::NotConnected,
+                "background service is unavailable",
+            )),
         }
+    };
+    if let Err(error) = result {
         show_window_creation_error(
             hwnd,
             windows::core::Error::new(
@@ -1665,41 +1499,6 @@ fn start_search(hwnd: HWND) {
                 error.to_string(),
             ),
         );
-    }
-}
-
-fn poll_search_results() {
-    let Some(app) = APP.get() else { return };
-    let receiver = {
-        let app = app.lock().expect("application state");
-        let Some(receiver) = app.search_receiver.as_ref() else {
-            return;
-        };
-        receiver.clone()
-    };
-
-    while let Ok(SearchMessage::Complete { revision, entries }) = receiver.try_recv() {
-        let mut app = app.lock().expect("application state");
-        if app.search_revision != revision {
-            continue;
-        }
-        let Some(results) = app.results else {
-            continue;
-        };
-        let empty = entries.is_empty();
-        app.result_rows = display_results(HWND(results as *mut _), entries);
-        if let Some(status) = app.status {
-            let text = if empty {
-                app.locale
-                    .as_ref()
-                    .map(|locale| locale.text("no_results"))
-                    .unwrap_or("no_results")
-            } else {
-                ""
-            };
-            set_status_text(status, text, empty);
-        }
-        app.active_search = None;
     }
 }
 
@@ -1769,18 +1568,29 @@ fn update_index_status(app: &AppState, count: usize, building: bool) {
     set_status_text(status, &message, true);
 }
 
-fn poll_index(hwnd: HWND) {
+fn poll_background(hwnd: HWND) {
     let Some(app) = APP.get() else { return };
-    let mut app = app.lock().expect("application state");
-    let Some(receiver) = app.receiver.as_ref() else {
-        return;
-    };
-    let mut completed = None;
     loop {
-        match receiver.try_recv() {
-            Ok(IndexMessage::Progress(count)) => update_index_status(&app, count, false),
-            Ok(IndexMessage::Building(count)) => update_index_status(&app, count, true),
-            Ok(IndexMessage::Error(message)) => {
+        let event = app
+            .lock()
+            .expect("application state")
+            .background
+            .as_ref()
+            .and_then(|background| background.try_recv().ok());
+        let Some(event) = event else {
+            break;
+        };
+        match event {
+            BackgroundEvent::IndexingProgress(count) => {
+                let app = app.lock().expect("application state");
+                update_index_status(&app, count, false);
+            }
+            BackgroundEvent::IndexingBuilding(count) => {
+                let app = app.lock().expect("application state");
+                update_index_status(&app, count, true);
+            }
+            BackgroundEvent::IndexingError(message) => {
+                let app = app.lock().expect("application state");
                 let text = wide(&message);
                 let app_name = wide(
                     app.locale
@@ -1797,18 +1607,33 @@ fn poll_index(hwnd: HWND) {
                     );
                 }
             }
-            Ok(IndexMessage::Complete(entries)) => {
-                completed = Some(entries);
-                break;
+            BackgroundEvent::IndexReady => {
+                app.lock().expect("application state").index_ready = true;
+                schedule_search(hwnd);
             }
-            Err(_) => break,
-        }
-    }
-    if let Some(index) = completed {
-        app.index = Arc::new(index);
-        app.receiver = None;
-        drop(app);
-        schedule_search(hwnd);
+            BackgroundEvent::SearchComplete { revision, entries } => {
+                let mut app = app.lock().expect("application state");
+                if app.search_revision != revision {
+                    continue;
+                }
+                let Some(results) = app.results else {
+                    continue;
+                };
+                let empty = entries.is_empty();
+                app.result_rows = display_results(HWND(results as *mut _), entries);
+                if let Some(status) = app.status {
+                    let text = if empty {
+                        app.locale
+                            .as_ref()
+                            .map(|locale| locale.text("no_results"))
+                            .unwrap_or("no_results")
+                    } else {
+                        ""
+                    };
+                    set_status_text(status, text, empty);
+                }
+            }
+        };
     }
 }
 

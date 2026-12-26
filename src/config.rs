@@ -27,7 +27,7 @@ impl Default for Config {
         Self {
             language: String::new(),
             follow_system_language: true,
-            hotkey: "Alt+Space".to_owned(),
+            hotkey: "DoubleAlt".to_owned(),
             start_with_windows: true,
             start_minimized: true,
             close_to_tray: true,
@@ -61,7 +61,7 @@ impl Config {
         Ok(Self {
             language: json_string(&text, "language").unwrap_or_default(),
             follow_system_language: json_bool(&text, "followSystemLanguage").unwrap_or(true),
-            hotkey: json_string(&text, "hotkey").unwrap_or_else(|| "Alt+Space".to_owned()),
+            hotkey: normalize_hotkey(json_string(&text, "hotkey")),
             start_with_windows: json_bool(&text, "startWithWindows").unwrap_or(true),
             start_minimized: json_bool(&text, "startMinimizedToTray").unwrap_or(true),
             close_to_tray: json_bool(&text, "closeToTrayOnClose").unwrap_or(true),
@@ -96,6 +96,17 @@ fn normalize_appearance(value: Option<String>) -> String {
     value
         .filter(|value| matches!(value.as_str(), "system" | "light" | "dark"))
         .unwrap_or_else(|| "system".to_owned())
+}
+
+fn normalize_hotkey(value: Option<String>) -> String {
+    value
+        .filter(|value| {
+            matches!(
+                value.as_str(),
+                "Alt+Space" | "DoubleCtrl" | "DoubleShift" | "DoubleAlt"
+            )
+        })
+        .unwrap_or_else(|| "DoubleAlt".to_owned())
 }
 
 /// Reads a JSON string value for a known flat key.
@@ -154,7 +165,7 @@ fn escape_json(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::normalize_appearance;
+    use super::{normalize_appearance, normalize_hotkey};
 
     #[test]
     fn appearance_defaults_to_system_and_accepts_supported_modes() {
@@ -165,6 +176,15 @@ mod tests {
                 normalize_appearance(Some(appearance.to_owned())),
                 appearance
             );
+        }
+    }
+
+    #[test]
+    fn hotkey_defaults_to_double_alt_and_accepts_supported_shortcuts() {
+        assert_eq!(normalize_hotkey(None), "DoubleAlt");
+        assert_eq!(normalize_hotkey(Some("Ctrl+Alt+F".to_owned())), "DoubleAlt");
+        for hotkey in ["Alt+Space", "DoubleCtrl", "DoubleShift", "DoubleAlt"] {
+            assert_eq!(normalize_hotkey(Some(hotkey.to_owned())), hotkey);
         }
     }
 }

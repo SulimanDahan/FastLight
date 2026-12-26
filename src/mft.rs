@@ -1,13 +1,13 @@
 //! NTFS MFT enumeration through Win32 volume APIs.
 //!
 //! This module opens fixed-volume devices and uses `FSCTL_ENUM_USN_DATA` to
-//! collect file records without walking the directory tree. The UI and search
-//! layers receive a completed in-memory `SearchIndex` through a channel.
+//! collect file records without walking the directory tree. Progress is sent
+//! to the background service, which publishes the completed search index.
 
 use crate::{
+    background::BackgroundEvent,
     indexer::{build_paths, FileEntry},
     search::SearchIndex,
-    ui::IndexMessage,
 };
 use std::{io, mem::size_of};
 use windows::{
@@ -53,8 +53,8 @@ struct MftEnumData {
     high_usn: i64,
 }
 
-/// Enumerates available NTFS volumes and sends progress, errors, and the final index to the UI.
-pub fn enumerate_all_volumes(sender: crossbeam_channel::Sender<IndexMessage>) {
+/// Enumerates NTFS volumes and returns an in-memory search index.
+pub fn enumerate_all_volumes(sender: crossbeam_channel::Sender<BackgroundEvent>) -> SearchIndex {
     let mut all = Vec::new();
     for letter in b'C'..=b'Z' {
         let volume = format!("{}:", letter as char);
@@ -62,22 +62,22 @@ pub fn enumerate_all_volumes(sender: crossbeam_channel::Sender<IndexMessage>) {
             Ok(true) => {}
             Ok(false) => continue,
             Err(error) => {
-                let _ = sender.send(IndexMessage::Error(format!("{volume} {error}")));
+                let _ = sender.send(BackgroundEvent::IndexingError(format!("{volume} {error}")));
                 continue;
             }
         }
         match enumerate_volume(&volume, &sender, all.len()) {
             Ok(mut entries) => all.append(&mut entries),
             Err(error) => {
-                let _ = sender.send(IndexMessage::Error(format!("{volume} {error}")));
+                let _ = sender.send(BackgroundEvent::IndexingError(format!("{volume} {error}")));
             }
         }
-        let _ = sender.send(IndexMessage::Progress(all.len()));
+        let _ = sender.send(BackgroundEvent::IndexingProgress(all.len()));
     }
-    let _ = sender.send(IndexMessage::Building(all.len()));
+    let _ = sender.send(BackgroundEvent::IndexingBuilding(all.len()));
     let mut index = SearchIndex::default();
     index.replace(all);
-    let _ = sender.send(IndexMessage::Complete(index));
+    index
 }
 
 fn is_fixed_ntfs_volume(volume: &str) -> windows::core::Result<bool> {
@@ -110,7 +110,7 @@ fn is_fixed_ntfs_volume(volume: &str) -> windows::core::Result<bool> {
 
 fn enumerate_volume(
     volume: &str,
-    sender: &crossbeam_channel::Sender<IndexMessage>,
+    sender: &crossbeam_channel::Sender<BackgroundEvent>,
     base_count: usize,
 ) -> io::Result<Vec<FileEntry>> {
     let device = format!("\\\\.\\{volume}");
@@ -139,7 +139,7 @@ fn enumerate_volume(
 fn enumerate_handle(
     handle: HANDLE,
     volume: &str,
-    sender: &crossbeam_channel::Sender<IndexMessage>,
+    sender: &crossbeam_channel::Sender<BackgroundEvent>,
     base_count: usize,
 ) -> io::Result<Vec<FileEntry>> {
     let mut volume_data = NtfsVolumeData::default();
@@ -257,7 +257,9 @@ fn enumerate_handle(
                         parent_reference,
                     });
                     if entries.len() % 10_000 == 0 {
-                        let _ = sender.send(IndexMessage::Progress(base_count + entries.len()));
+                        let _ = sender.send(BackgroundEvent::IndexingProgress(
+                            base_count + entries.len(),
+                        ));
                     }
                 }
             }
