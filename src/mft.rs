@@ -251,6 +251,7 @@ fn enumerate_handle(
                         name,
                         path: String::new(),
                         size: None,
+                        modified: None,
                         is_directory: file_attributes & 0x10 != 0,
                         file_reference,
                         parent_reference,

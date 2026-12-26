@@ -10,6 +10,7 @@
   "file_name": "الاسم",
   "file_path": "المسار",
   "file_size": "الحجم",
+  "file_modified": "تاريخ التعديل (UTC)",
   "show": "إظهار",
   "open": "فتح",
   "open_location": "فتح موقع الملف",
@@ -25,5 +26,12 @@
   "start_with_windows": "التشغيل مع Windows",
   "start_minimized": "البدء في علبة النظام",
   "close_to_tray": "الإبقاء على التطبيق في الخلفية عند الإغلاق",
+  "show_file_path": "عرض مسار الملف",
+  "show_file_size": "عرض حجم الملف",
+  "show_modified_date": "عرض تاريخ التعديل",
+  "theme": "المظهر",
+  "theme_system": "حسب سمة النظام",
+  "theme_light": "فاتح",
+  "theme_dark": "داكن",
   "app_name": "Fast Light"
 }

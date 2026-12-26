@@ -10,6 +10,7 @@
   "file_name": "Name",
   "file_path": "Path",
   "file_size": "Size",
+  "file_modified": "Modified (UTC)",
   "show": "Show",
   "open": "Open",
   "open_location": "Open Location",
@@ -25,5 +26,12 @@
   "start_with_windows": "Start with Windows",
   "start_minimized": "Start Minimized to Tray",
   "close_to_tray": "Keep running in background when closed",
+  "show_file_path": "Show file path",
+  "show_file_size": "Show file size",
+  "show_modified_date": "Show modified date",
+  "theme": "Appearance",
+  "theme_system": "Use system theme",
+  "theme_light": "Light",
+  "theme_dark": "Dark",
   "app_name": "Fast Light"
 }

@@ -261,6 +261,7 @@ mod tests {
             name: name.to_owned(),
             path: format!("C:\\Files\\{name}"),
             size: None,
+            modified: None,
             is_directory: false,
             file_reference: 0,
             parent_reference: 0,

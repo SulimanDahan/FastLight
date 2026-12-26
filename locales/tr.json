@@ -25,5 +25,9 @@
   "start_with_windows": "Windows ile başlat",
   "start_minimized": "Sistem tepsisinde küçültülmüş başlat",
   "close_to_tray": "Kapatıldığında arka planda çalışmaya devam et",
+  "theme": "Görünüm",
+  "theme_system": "Sistem temasını kullan",
+  "theme_light": "Açık",
+  "theme_dark": "Koyu",
   "app_name": "Fast Light"
 }

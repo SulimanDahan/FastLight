@@ -3,13 +3,17 @@
 //! Entries contain the NTFS file-reference numbers needed to reconstruct paths
 //! from the parent-reference graph returned by the MFT enumerator.
 
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 #[derive(Clone, Debug)]
 pub struct FileEntry {
     pub name: String,
     pub path: String,
     pub size: Option<u64>,
+    pub modified: Option<SystemTime>,
     pub is_directory: bool,
     pub file_reference: u64,
     pub parent_reference: u64,
@@ -33,6 +37,42 @@ pub fn format_file_size(size: Option<u64>) -> String {
     } else {
         format!("{value:.1} {}", units[unit])
     }
+}
+
+/// Formats a modification time as an unambiguous UTC timestamp.
+pub fn format_modified_time(modified: Option<SystemTime>) -> String {
+    let Some(seconds) = modified
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map(|duration| duration.as_secs())
+    else {
+        return "—".to_owned();
+    };
+
+    let days = (seconds / 86_400) as i64;
+    let day_seconds = seconds % 86_400;
+    let (year, month, day) = civil_from_days(days);
+    let hour = day_seconds / 3_600;
+    let minute = day_seconds % 3_600 / 60;
+    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02} UTC")
+}
+
+fn civil_from_days(days: i64) -> (i64, i64, i64) {
+    let shifted_days = days + 719_468;
+    let era = if shifted_days >= 0 {
+        shifted_days
+    } else {
+        shifted_days - 146_096
+    } / 146_097;
+    let day_of_era = shifted_days - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let mut year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+    let month = month_prime + if month_prime < 10 { 3 } else { -9 };
+    year += i64::from(month <= 2);
+    (year, month, day)
 }
 
 /// Reconstructs full Windows paths from NTFS file and parent references.
@@ -89,13 +129,15 @@ pub fn build_paths(mut entries: Vec<FileEntry>, volume: &str) -> Vec<FileEntry> 
 
 #[cfg(test)]
 mod tests {
-    use super::{build_paths, format_file_size, FileEntry};
+    use super::{build_paths, format_file_size, format_modified_time, FileEntry};
+    use std::time::{Duration, UNIX_EPOCH};
 
     fn entry(name: &str, file_reference: u64, parent_reference: u64) -> FileEntry {
         FileEntry {
             name: name.to_owned(),
             path: String::new(),
             size: None,
+            modified: None,
             is_directory: true,
             file_reference,
             parent_reference,
@@ -107,6 +149,14 @@ mod tests {
         assert_eq!(format_file_size(Some(0)), "0 B");
         assert_eq!(format_file_size(Some(1536)), "1.5 KiB");
         assert_eq!(format_file_size(None), "—");
+    }
+
+    #[test]
+    fn formats_modification_times_in_utc() {
+        assert_eq!(
+            format_modified_time(Some(UNIX_EPOCH + Duration::from_secs(0))),
+            "1970-01-01 00:00 UTC"
+        );
     }
 
     #[test]

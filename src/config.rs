@@ -15,6 +15,10 @@ pub struct Config {
     pub start_with_windows: bool,
     pub start_minimized: bool,
     pub close_to_tray: bool,
+    pub show_path: bool,
+    pub show_size: bool,
+    pub show_modified: bool,
+    pub appearance: String,
 }
 
 impl Default for Config {
@@ -27,6 +31,10 @@ impl Default for Config {
             start_with_windows: true,
             start_minimized: true,
             close_to_tray: true,
+            show_path: true,
+            show_size: true,
+            show_modified: true,
+            appearance: "system".to_owned(),
         }
     }
 }
@@ -57,6 +65,10 @@ impl Config {
             start_with_windows: json_bool(&text, "startWithWindows").unwrap_or(true),
             start_minimized: json_bool(&text, "startMinimizedToTray").unwrap_or(true),
             close_to_tray: json_bool(&text, "closeToTrayOnClose").unwrap_or(true),
+            show_path: json_bool(&text, "showFilePath").unwrap_or(true),
+            show_size: json_bool(&text, "showFileSize").unwrap_or(true),
+            show_modified: json_bool(&text, "showModifiedDate").unwrap_or(true),
+            appearance: normalize_appearance(json_string(&text, "appearance")),
         })
     }
 
@@ -66,14 +78,24 @@ impl Config {
         let language = escape_json(&self.language);
         let hotkey = escape_json(&self.hotkey);
         let content = format!(
-            "{{\n  \"language\": \"{language}\",\n  \"followSystemLanguage\": {},\n  \"hotkey\": \"{hotkey}\",\n  \"startWithWindows\": {},\n  \"startMinimizedToTray\": {},\n  \"closeToTrayOnClose\": {}\n}}\n",
+            "{{\n  \"language\": \"{language}\",\n  \"followSystemLanguage\": {},\n  \"hotkey\": \"{hotkey}\",\n  \"startWithWindows\": {},\n  \"startMinimizedToTray\": {},\n  \"closeToTrayOnClose\": {},\n  \"showFilePath\": {},\n  \"showFileSize\": {},\n  \"showModifiedDate\": {},\n  \"appearance\": \"{}\"\n}}\n",
             self.follow_system_language,
             self.start_with_windows,
             self.start_minimized,
-            self.close_to_tray
+            self.close_to_tray,
+            self.show_path,
+            self.show_size,
+            self.show_modified,
+            escape_json(&self.appearance)
         );
         fs::write(path, content)
     }
+}
+
+fn normalize_appearance(value: Option<String>) -> String {
+    value
+        .filter(|value| matches!(value.as_str(), "system" | "light" | "dark"))
+        .unwrap_or_else(|| "system".to_owned())
 }
 
 /// Reads a JSON string value for a known flat key.
@@ -128,4 +150,21 @@ fn escape_json(value: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_appearance;
+
+    #[test]
+    fn appearance_defaults_to_system_and_accepts_supported_modes() {
+        assert_eq!(normalize_appearance(None), "system");
+        assert_eq!(normalize_appearance(Some("invalid".to_owned())), "system");
+        for appearance in ["system", "light", "dark"] {
+            assert_eq!(
+                normalize_appearance(Some(appearance.to_owned())),
+                appearance
+            );
+        }
+    }
 }

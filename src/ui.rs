@@ -7,7 +7,7 @@
 use crate::{
     config::Config,
     i18n::Locale,
-    indexer::{format_file_size, FileEntry},
+    indexer::{format_file_size, format_modified_time, FileEntry},
     mft,
     search::SearchIndex,
 };
@@ -17,10 +17,11 @@ use std::{
     ffi::OsStr,
     os::windows::ffi::OsStrExt,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicIsize, Ordering},
         Arc, Mutex, OnceLock,
     },
     thread,
+    time::{Duration, Instant},
 };
 use windows::{
     core::{w, Interface, PCSTR, PCWSTR, PWSTR},
@@ -63,8 +64,9 @@ use windows::{
                 LVS_SINGLESEL, NMHDR, NM_DBLCLK, NM_RCLICK,
             },
             Input::KeyboardAndMouse::{
-                RegisterHotKey, SetFocus, UnregisterHotKey, MOD_ALT, MOD_CONTROL, VK_ESCAPE, VK_F,
-                VK_RETURN, VK_SPACE,
+                RegisterHotKey, SetFocus, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT,
+                MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, VK_ESCAPE, VK_F, VK_LCONTROL, VK_LMENU,
+                VK_LSHIFT, VK_RCONTROL, VK_RETURN, VK_RMENU, VK_RSHIFT, VK_SPACE,
             },
             Shell::{
                 Common::ITEMIDLIST, IContextMenu, IContextMenu2, IContextMenu3, IShellFolder,
@@ -83,6 +85,7 @@ const TIMER_INDEX: usize = 1;
 const TIMER_SEARCH: usize = 2;
 const SEARCH_DEBOUNCE_MS: u32 = 200;
 const WM_TRAY_CALLBACK: u32 = WM_APP + 1;
+const WM_DOUBLE_MODIFIER_TAP: u32 = WM_APP + 2;
 const TRAY_ICON_ID: u32 = 1;
 const TIMER_TRAY_RETRY: usize = 3;
 const TRAY_RETRY_INTERVAL_MS: u32 = 1_000;
@@ -94,8 +97,21 @@ const MENU_LANGUAGE_FIRST: usize = 2100;
 const MENU_START_WITH_WINDOWS: usize = 2200;
 const MENU_START_MINIMIZED: usize = 2201;
 const MENU_CLOSE_TO_TRAY: usize = 2202;
+const MENU_SHOW_PATH: usize = 2203;
+const MENU_SHOW_SIZE: usize = 2204;
+const MENU_SHOW_MODIFIED: usize = 2205;
+const MENU_HOTKEY_FIRST: usize = 2300;
+const MENU_THEME_FIRST: usize = 2400;
+const THEME_MODES: [(&str, &str); 3] = [
+    ("system", "theme_system"),
+    ("light", "theme_light"),
+    ("dark", "theme_dark"),
+];
 const HOTKEY_PRIMARY: i32 = 1;
 const HOTKEY_BACKUP: i32 = 2;
+const HOTKEY_PRESETS: [&str; 4] = ["Alt+Space", "Ctrl+Alt+F", "Ctrl+Space", "Ctrl+Shift+Space"];
+const DOUBLE_TAP_INTERVAL: Duration = Duration::from_millis(350);
+const MAX_MODIFIER_TAP_DURATION: Duration = Duration::from_millis(300);
 thread_local! {
     static ACTIVE_SHELL_MENU: RefCell<Option<(Option<IContextMenu2>, Option<IContextMenu3>)>> =
         RefCell::new(None);
@@ -135,6 +151,9 @@ enum SearchMessage {
 static APP: OnceLock<Mutex<AppState>> = OnceLock::new();
 static THEME: OnceLock<Mutex<ThemeState>> = OnceLock::new();
 static TASKBAR_CREATED_MESSAGE: OnceLock<u32> = OnceLock::new();
+static DOUBLE_TAP_STATE: OnceLock<Mutex<DoubleTapState>> = OnceLock::new();
+static KEYBOARD_HOOK: AtomicIsize = AtomicIsize::new(0);
+static FLOATING_WINDOW: AtomicIsize = AtomicIsize::new(0);
 
 #[derive(Clone, Copy)]
 struct ThemeColors {
@@ -150,6 +169,155 @@ struct ThemeState {
     colors: ThemeColors,
     window_brush: isize,
     search_brush: isize,
+}
+
+#[derive(Default)]
+struct DoubleTapState {
+    down: [bool; 6],
+    tap_eligible: [bool; 6],
+    double_candidate: [bool; 6],
+    pressed_at: [Option<Instant>; 6],
+    last_tap: [Option<Instant>; 3],
+}
+
+impl DoubleTapState {
+    fn process(&mut self, virtual_key: u32, key_down: bool, now: Instant) -> bool {
+        let Some(key_index) = modifier_key_index(virtual_key) else {
+            if key_down {
+                self.last_tap.fill(None);
+                for index in 0..self.down.len() {
+                    if self.down[index] {
+                        self.tap_eligible[index] = false;
+                        self.double_candidate[index] = false;
+                    }
+                }
+            }
+            return false;
+        };
+        let group = key_index / 2;
+
+        if key_down {
+            if self.down[key_index] {
+                return false;
+            }
+            let another_modifier_is_down = self
+                .down
+                .iter()
+                .enumerate()
+                .any(|(index, down)| *down && index != key_index);
+            if another_modifier_is_down {
+                self.last_tap.fill(None);
+                for index in 0..self.down.len() {
+                    if self.down[index] {
+                        self.tap_eligible[index] = false;
+                        self.double_candidate[index] = false;
+                    }
+                }
+                self.tap_eligible[key_index] = false;
+                self.double_candidate[key_index] = false;
+            } else {
+                for other_group in 0..self.last_tap.len() {
+                    if other_group != group {
+                        self.last_tap[other_group] = None;
+                    }
+                }
+                self.double_candidate[key_index] = self.last_tap[group]
+                    .is_some_and(|last_tap| now.duration_since(last_tap) <= DOUBLE_TAP_INTERVAL);
+                self.last_tap[group] = None;
+                self.tap_eligible[key_index] = true;
+            }
+            self.down[key_index] = true;
+            self.pressed_at[key_index] = Some(now);
+            return false;
+        }
+
+        if !self.down[key_index] {
+            return false;
+        }
+        self.down[key_index] = false;
+        let duration = self.pressed_at[key_index]
+            .take()
+            .map(|pressed| now.duration_since(pressed));
+        let tapped = self.tap_eligible[key_index]
+            && duration.is_some_and(|duration| duration <= MAX_MODIFIER_TAP_DURATION);
+        let double_tap = tapped && self.double_candidate[key_index];
+        if tapped && !double_tap {
+            self.last_tap[group] = Some(now);
+        } else {
+            self.last_tap[group] = None;
+        }
+        self.tap_eligible[key_index] = false;
+        self.double_candidate[key_index] = false;
+        double_tap
+    }
+}
+
+fn modifier_key_index(virtual_key: u32) -> Option<usize> {
+    match virtual_key {
+        value if value == VK_LCONTROL.0 as u32 => Some(0),
+        value if value == VK_RCONTROL.0 as u32 => Some(1),
+        value if value == VK_LMENU.0 as u32 => Some(2),
+        value if value == VK_RMENU.0 as u32 => Some(3),
+        value if value == VK_LSHIFT.0 as u32 => Some(4),
+        value if value == VK_RSHIFT.0 as u32 => Some(5),
+        _ => None,
+    }
+}
+
+unsafe extern "system" fn low_level_keyboard_proc(
+    code: i32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if code == HC_ACTION as i32 && lparam.0 != 0 {
+        let message = wparam.0 as u32;
+        let key_down = matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN);
+        let key_up = matches!(message, WM_KEYUP | WM_SYSKEYUP);
+        if key_down || key_up {
+            let event = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
+            if event.flags.0 & LLKHF_INJECTED.0 == 0 {
+                let triggered = DOUBLE_TAP_STATE
+                    .get_or_init(|| Mutex::new(DoubleTapState::default()))
+                    .lock()
+                    .expect("double-tap state")
+                    .process(event.vkCode, key_down, Instant::now());
+                if triggered {
+                    let hwnd = FLOATING_WINDOW.load(Ordering::Relaxed);
+                    if hwnd != 0 {
+                        let _ = PostMessageW(
+                            HWND(hwnd as *mut _),
+                            WM_DOUBLE_MODIFIER_TAP,
+                            WPARAM(0),
+                            LPARAM(0),
+                        );
+                    }
+                }
+            }
+        }
+    }
+    CallNextHookEx(HHOOK::default(), code, wparam, lparam)
+}
+
+fn install_keyboard_hook(hwnd: HWND, instance: HINSTANCE) -> windows::core::Result<()> {
+    FLOATING_WINDOW.store(hwnd.0 as isize, Ordering::Relaxed);
+    match unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(low_level_keyboard_proc), instance, 0) } {
+        Ok(hook) => {
+            KEYBOARD_HOOK.store(hook.0 as isize, Ordering::Relaxed);
+            Ok(())
+        }
+        Err(error) => {
+            FLOATING_WINDOW.store(0, Ordering::Relaxed);
+            Err(error)
+        }
+    }
+}
+
+fn uninstall_keyboard_hook() {
+    FLOATING_WINDOW.store(0, Ordering::Relaxed);
+    let hook = KEYBOARD_HOOK.swap(0, Ordering::Relaxed);
+    if hook != 0 {
+        let _ = unsafe { UnhookWindowsHookEx(HHOOK(hook as *mut _)) };
+    }
 }
 
 struct ComApartment;
@@ -173,7 +341,7 @@ impl Drop for ComApartment {
 
 fn system_theme() -> &'static Mutex<ThemeState> {
     THEME.get_or_init(|| {
-        let colors = system_theme_colors();
+        let colors = current_theme_colors();
         Mutex::new(ThemeState {
             colors,
             window_brush: unsafe { CreateSolidBrush(colors.window).0 as isize },
@@ -182,7 +350,7 @@ fn system_theme() -> &'static Mutex<ThemeState> {
     })
 }
 
-fn system_theme_colors() -> ThemeColors {
+fn current_theme_colors() -> ThemeColors {
     let key = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
     let value_name = wide("AppsUseLightTheme");
     let mut use_light_theme = 1u32;
@@ -198,7 +366,22 @@ fn system_theme_colors() -> ThemeColors {
             Some(&mut size),
         )
     };
-    let dark = status.0 == 0 && use_light_theme == 0;
+    let system_dark = status.0 == 0 && use_light_theme == 0;
+    let appearance = APP
+        .get()
+        .and_then(|state| state.lock().ok())
+        .and_then(|state| {
+            state
+                .config
+                .as_ref()
+                .map(|config| config.appearance.clone())
+        })
+        .unwrap_or_else(|| "system".to_owned());
+    let dark = match appearance.as_str() {
+        "light" => false,
+        "dark" => true,
+        _ => system_dark,
+    };
     ThemeColors {
         window: if dark {
             COLORREF(0x001d_1d1d)
@@ -226,7 +409,7 @@ fn system_theme_colors() -> ThemeColors {
 }
 
 fn apply_system_theme(hwnd: HWND) {
-    let colors = system_theme_colors();
+    let colors = current_theme_colors();
     {
         let mut theme = system_theme().lock().expect("application theme");
         unsafe {
@@ -399,12 +582,12 @@ fn create_main_window(instance: HINSTANCE, start_hidden: bool) -> windows::core:
         .and_then(|state| state.lock().ok())
         .and_then(|state| state.locale.as_ref().map(Locale::is_rtl))
         .unwrap_or(false);
-    let extended_style = if rtl {
-        WS_EX_LAYOUTRTL | WS_EX_RTLREADING
-    } else {
-        WINDOW_EX_STYLE(0)
-    };
-    let style = WS_OVERLAPPEDWINDOW
+    let mut extended_style = WS_EX_TOOLWINDOW;
+    if rtl {
+        extended_style |= WS_EX_LAYOUTRTL | WS_EX_RTLREADING;
+    }
+    let style = WS_POPUP
+        | WS_CLIPCHILDREN
         | if start_hidden {
             WINDOW_STYLE(0)
         } else {
@@ -428,28 +611,22 @@ fn create_main_window(instance: HINSTANCE, start_hidden: bool) -> windows::core:
     }?;
     apply_system_theme(hwnd);
     center_window(hwnd, !start_hidden);
+    install_keyboard_hook(hwnd, instance)?;
     attempt_tray_icon(hwnd);
+    let hotkey = APP
+        .get()
+        .expect("application initialized")
+        .lock()
+        .expect("application state")
+        .config
+        .as_ref()
+        .expect("application config")
+        .hotkey
+        .clone();
+    if let Err(error) = register_hotkeys(hwnd, &hotkey) {
+        show_user_error(hwnd, &localized("app_name"), &error.to_string());
+    }
     unsafe {
-        if RegisterHotKey(hwnd, HOTKEY_PRIMARY, MOD_ALT, VK_SPACE.0 as u32).is_err() {
-            let message = wide(&localized("hotkey_conflict"));
-            let app_name = wide(&localized("app_name"));
-            let _ = MessageBoxW(
-                hwnd,
-                PCWSTR(message.as_ptr()),
-                PCWSTR(app_name.as_ptr()),
-                MB_OK | MB_ICONWARNING,
-            );
-        }
-        if RegisterHotKey(hwnd, HOTKEY_BACKUP, MOD_CONTROL | MOD_ALT, VK_F.0 as u32).is_err() {
-            let message = wide(&localized("hotkey_conflict"));
-            let app_name = wide(&localized("app_name"));
-            let _ = MessageBoxW(
-                hwnd,
-                PCWSTR(message.as_ptr()),
-                PCWSTR(app_name.as_ptr()),
-                MB_OK | MB_ICONWARNING,
-            );
-        }
         let _ = SetTimer(hwnd, TIMER_INDEX, 150, None);
     }
     Ok(hwnd)
@@ -580,6 +757,78 @@ fn create_settings_submenu(locale: &Locale, config: &Config) -> windows::core::R
             }
 
             AppendMenuW(settings, MF_SEPARATOR, 0, PCWSTR::null())?;
+            let appearance = CreatePopupMenu()?;
+            let appearance_result = (|| -> windows::core::Result<()> {
+                for (index, (mode, key)) in THEME_MODES.iter().enumerate() {
+                    append_menu_text(
+                        appearance,
+                        MF_STRING
+                            | if config.appearance == *mode {
+                                MF_CHECKED
+                            } else {
+                                MF_UNCHECKED
+                            },
+                        MENU_THEME_FIRST + index,
+                        locale.text(key),
+                    )?;
+                }
+                Ok(())
+            })();
+            if let Err(error) = appearance_result {
+                let _ = DestroyMenu(appearance);
+                return Err(error);
+            }
+            if let Err(error) = append_submenu(settings, appearance, locale.text("theme")) {
+                let _ = DestroyMenu(appearance);
+                return Err(error);
+            }
+
+            AppendMenuW(settings, MF_SEPARATOR, 0, PCWSTR::null())?;
+            for (id, checked, key) in [
+                (MENU_SHOW_PATH, config.show_path, "show_file_path"),
+                (MENU_SHOW_SIZE, config.show_size, "show_file_size"),
+                (
+                    MENU_SHOW_MODIFIED,
+                    config.show_modified,
+                    "show_modified_date",
+                ),
+            ] {
+                append_menu_text(
+                    settings,
+                    MF_STRING | if checked { MF_CHECKED } else { MF_UNCHECKED },
+                    id,
+                    locale.text(key),
+                )?;
+            }
+
+            AppendMenuW(settings, MF_SEPARATOR, 0, PCWSTR::null())?;
+            let hotkeys = CreatePopupMenu()?;
+            let hotkey_result = (|| -> windows::core::Result<()> {
+                for (index, preset) in HOTKEY_PRESETS.iter().enumerate() {
+                    append_menu_text(
+                        hotkeys,
+                        MF_STRING
+                            | if config.hotkey == *preset {
+                                MF_CHECKED
+                            } else {
+                                MF_UNCHECKED
+                            },
+                        MENU_HOTKEY_FIRST + index,
+                        preset,
+                    )?;
+                }
+                Ok(())
+            })();
+            if let Err(error) = hotkey_result {
+                let _ = DestroyMenu(hotkeys);
+                return Err(error);
+            }
+            if let Err(error) = append_submenu(settings, hotkeys, locale.text("hotkey")) {
+                let _ = DestroyMenu(hotkeys);
+                return Err(error);
+            }
+
+            AppendMenuW(settings, MF_SEPARATOR, 0, PCWSTR::null())?;
             for (id, checked, key) in [
                 (
                     MENU_START_WITH_WINDOWS,
@@ -653,12 +902,115 @@ fn handle_settings_command(hwnd: HWND, command_id: usize) {
         && command_id < MENU_LANGUAGE_FIRST + LANGUAGES.len()
     {
         change_language(hwnd, Some(LANGUAGES[command_id - MENU_LANGUAGE_FIRST].0));
-    } else if command_id == MENU_START_WITH_WINDOWS
-        || command_id == MENU_START_MINIMIZED
-        || command_id == MENU_CLOSE_TO_TRAY
+    } else if (MENU_THEME_FIRST..MENU_THEME_FIRST + THEME_MODES.len()).contains(&command_id) {
+        set_appearance(hwnd, THEME_MODES[command_id - MENU_THEME_FIRST].0);
+    } else if (MENU_HOTKEY_FIRST..MENU_HOTKEY_FIRST + HOTKEY_PRESETS.len()).contains(&command_id) {
+        set_hotkey(hwnd, HOTKEY_PRESETS[command_id - MENU_HOTKEY_FIRST]);
+    } else if [
+        MENU_START_WITH_WINDOWS,
+        MENU_START_MINIMIZED,
+        MENU_CLOSE_TO_TRAY,
+        MENU_SHOW_PATH,
+        MENU_SHOW_SIZE,
+        MENU_SHOW_MODIFIED,
+    ]
+    .contains(&command_id)
     {
         toggle_config_setting(hwnd, command_id);
     }
+}
+
+fn hotkey_definition(hotkey: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
+    match hotkey {
+        "Alt+Space" => Some((MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32)),
+        "Ctrl+Alt+F" => Some((MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_F.0 as u32)),
+        "Ctrl+Space" => Some((MOD_CONTROL | MOD_NOREPEAT, VK_SPACE.0 as u32)),
+        "Ctrl+Shift+Space" => Some((MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, VK_SPACE.0 as u32)),
+        _ => None,
+    }
+}
+
+fn register_hotkeys(hwnd: HWND, hotkey: &str) -> windows::core::Result<()> {
+    let (modifiers, key) = hotkey_definition(hotkey).ok_or_else(|| {
+        windows::core::Error::new(
+            windows::core::HRESULT(0x8000_4005u32 as i32),
+            format!("Unsupported hotkey: {hotkey}"),
+        )
+    })?;
+    unsafe {
+        let _ = UnregisterHotKey(hwnd, HOTKEY_PRIMARY);
+        let _ = UnregisterHotKey(hwnd, HOTKEY_BACKUP);
+    }
+
+    match unsafe { RegisterHotKey(hwnd, HOTKEY_PRIMARY, modifiers, key) } {
+        Ok(()) => {
+            if hotkey != "Ctrl+Alt+F" {
+                if let Err(error) = unsafe {
+                    RegisterHotKey(
+                        hwnd,
+                        HOTKEY_BACKUP,
+                        MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+                        VK_F.0 as u32,
+                    )
+                } {
+                    show_user_error(hwnd, &localized("app_name"), &error.to_string());
+                }
+            }
+            Ok(())
+        }
+        Err(error) => {
+            if hotkey != "Ctrl+Alt+F" {
+                let _ = unsafe {
+                    RegisterHotKey(
+                        hwnd,
+                        HOTKEY_BACKUP,
+                        MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+                        VK_F.0 as u32,
+                    )
+                };
+            }
+            Err(error)
+        }
+    }
+}
+
+fn set_hotkey(hwnd: HWND, hotkey: &str) {
+    let Some(app) = APP.get() else {
+        return;
+    };
+    let previous = app
+        .lock()
+        .expect("application state")
+        .config
+        .clone()
+        .expect("application config");
+    if previous.hotkey == hotkey {
+        return;
+    }
+    let mut updated = previous.clone();
+    updated.hotkey = hotkey.to_owned();
+
+    if let Err(error) = register_hotkeys(hwnd, &updated.hotkey) {
+        let mut message = error.to_string();
+        if let Err(restore_error) = register_hotkeys(hwnd, &previous.hotkey) {
+            message.push_str(&format!(
+                "\nCould not restore the previous hotkey: {restore_error}"
+            ));
+        }
+        show_user_error(hwnd, &localized("app_name"), &message);
+        return;
+    }
+    if let Err(error) = updated.save() {
+        let mut message = error.to_string();
+        if let Err(restore_error) = register_hotkeys(hwnd, &previous.hotkey) {
+            message.push_str(&format!(
+                "\nCould not restore the previous hotkey: {restore_error}"
+            ));
+        }
+        show_user_error(hwnd, &localized("app_name"), &message);
+        return;
+    }
+    app.lock().expect("application state").config = Some(updated);
 }
 
 fn change_language(hwnd: HWND, language: Option<&str>) {
@@ -734,6 +1086,28 @@ fn toggle_config_setting(hwnd: HWND, command_id: usize) {
         }
     }
     app.lock().expect("application state").config = Some(updated);
+}
+
+fn set_appearance(hwnd: HWND, appearance: &str) {
+    let Some(app) = APP.get() else {
+        return;
+    };
+    let mut updated = app
+        .lock()
+        .expect("application state")
+        .config
+        .clone()
+        .expect("application config");
+    if updated.appearance == appearance {
+        return;
+    }
+    updated.appearance = appearance.to_owned();
+    if let Err(error) = updated.save() {
+        show_user_error(hwnd, &localized("app_name"), &error.to_string());
+        return;
+    }
+    app.lock().expect("application state").config = Some(updated);
+    apply_system_theme(hwnd);
 }
 
 fn refresh_localized_ui(hwnd: HWND) {

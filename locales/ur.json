@@ -25,5 +25,9 @@
   "start_with_windows": "Windows کے ساتھ شروع کریں",
   "start_minimized": "سسٹم ٹرے میں شروع کریں",
   "close_to_tray": "بند کرنے پر پس منظر میں چلتا رہے",
+  "theme": "ظاہری شکل",
+  "theme_system": "سسٹم تھیم استعمال کریں",
+  "theme_light": "روشن",
+  "theme_dark": "تاریک",
   "app_name": "Fast Light"
 }

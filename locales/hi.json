@@ -25,5 +25,9 @@
   "start_with_windows": "Windows के साथ शुरू करें",
   "start_minimized": "ट्रे में छोटा करके शुरू करें",
   "close_to_tray": "बंद करने पर पृष्ठभूमि में चलता रहे",
+  "theme": "रूप-रंग",
+  "theme_system": "सिस्टम थीम का उपयोग करें",
+  "theme_light": "हल्का",
+  "theme_dark": "गहरा",
   "app_name": "Fast Light"
 }
