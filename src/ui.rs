@@ -405,6 +405,8 @@ unsafe extern "system" fn window_proc(
 ) -> LRESULT {
     match message {
         WM_CREATE => {
+            let child_instance: HINSTANCE =
+                unsafe { GetModuleHandleW(None).unwrap_or_default().into() };
             let edit = CreateWindowExW(
                 WINDOW_EX_STYLE(0),
                 w!("EDIT"),
@@ -416,7 +418,7 @@ unsafe extern "system" fn window_proc(
                 SEARCH_INPUT_HEIGHT,
                 hwnd,
                 HMENU(ID_SEARCH as *mut _),
-                HINSTANCE::default(),
+                child_instance,
                 None,
             );
             let edit = match edit {
@@ -448,7 +450,7 @@ unsafe extern "system" fn window_proc(
                 300,
                 hwnd,
                 HMENU::default(),
-                HINSTANCE::default(),
+                child_instance,
                 None,
             ) {
                 Ok(status) => status,

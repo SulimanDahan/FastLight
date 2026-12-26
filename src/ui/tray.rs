@@ -80,7 +80,10 @@ pub(super) fn attempt_tray_icon(hwnd: HWND) {
             if should_show_error && failures >= TRAY_RETRY_NOTICE_AFTER {
                 let _ = unsafe { ShowWindow(hwnd, SW_SHOW) };
                 center_window(hwnd, true);
-                show_window_creation_error(hwnd, error);
+                // Tray registration is optional. Keep the main window usable when
+                // Explorer is temporarily unavailable instead of surfacing a
+                // blocking error every time tray setup is retried.
+                let _ = error;
             }
         }
     }
