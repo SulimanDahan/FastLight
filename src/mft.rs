@@ -66,7 +66,7 @@ pub fn enumerate_all_volumes(sender: crossbeam_channel::Sender<IndexMessage>) {
                 continue;
             }
         }
-        match enumerate_volume(&volume) {
+        match enumerate_volume(&volume, &sender, all.len()) {
             Ok(mut entries) => all.append(&mut entries),
             Err(error) => {
                 let _ = sender.send(IndexMessage::Error(format!("{volume} {error}")));
@@ -74,6 +74,7 @@ pub fn enumerate_all_volumes(sender: crossbeam_channel::Sender<IndexMessage>) {
         }
         let _ = sender.send(IndexMessage::Progress(all.len()));
     }
+    let _ = sender.send(IndexMessage::Building(all.len()));
     let mut index = SearchIndex::default();
     index.replace(all);
     let _ = sender.send(IndexMessage::Complete(index));
@@ -107,7 +108,11 @@ fn is_fixed_ntfs_volume(volume: &str) -> windows::core::Result<bool> {
     .eq_ignore_ascii_case("NTFS"))
 }
 
-fn enumerate_volume(volume: &str) -> io::Result<Vec<FileEntry>> {
+fn enumerate_volume(
+    volume: &str,
+    sender: &crossbeam_channel::Sender<IndexMessage>,
+    base_count: usize,
+) -> io::Result<Vec<FileEntry>> {
     let device = format!("\\\\.\\{volume}");
     let wide = device.encode_utf16().chain(Some(0)).collect::<Vec<_>>();
     let handle = unsafe {
@@ -124,14 +129,19 @@ fn enumerate_volume(volume: &str) -> io::Result<Vec<FileEntry>> {
     if handle == INVALID_HANDLE_VALUE {
         return Err(io::Error::last_os_error());
     }
-    let result = enumerate_handle(handle, volume);
+    let result = enumerate_handle(handle, volume, sender, base_count);
     unsafe {
         let _ = CloseHandle(handle);
     }
     result
 }
 
-fn enumerate_handle(handle: HANDLE, volume: &str) -> io::Result<Vec<FileEntry>> {
+fn enumerate_handle(
+    handle: HANDLE,
+    volume: &str,
+    sender: &crossbeam_channel::Sender<IndexMessage>,
+    base_count: usize,
+) -> io::Result<Vec<FileEntry>> {
     let mut volume_data = NtfsVolumeData::default();
     let mut volume_data_bytes = 0u32;
     unsafe {
@@ -230,18 +240,24 @@ fn enumerate_handle(handle: HANDLE, volume: &str) -> io::Result<Vec<FileEntry>> 
                         .expect("fixed-width slice"),
                 );
                 if name_offset + name_length <= record_len && name_length % 2 == 0 {
-                    let units = buffer[offset + name_offset..offset + name_offset + name_length]
-                        .chunks_exact(2)
-                        .map(|bytes| u16::from_le_bytes([bytes[0], bytes[1]]))
-                        .collect::<Vec<_>>();
+                    let name = std::char::decode_utf16(
+                        buffer[offset + name_offset..offset + name_offset + name_length]
+                            .chunks_exact(2)
+                            .map(|bytes| u16::from_le_bytes([bytes[0], bytes[1]])),
+                    )
+                    .map(|character| character.unwrap_or(char::REPLACEMENT_CHARACTER))
+                    .collect::<String>();
                     entries.push(FileEntry {
-                        name: String::from_utf16_lossy(&units),
+                        name,
                         path: String::new(),
                         size: None,
                         is_directory: file_attributes & 0x10 != 0,
                         file_reference,
                         parent_reference,
                     });
+                    if entries.len() % 10_000 == 0 {
+                        let _ = sender.send(IndexMessage::Progress(base_count + entries.len()));
+                    }
                 }
             }
             offset += record_len;

@@ -2,6 +2,8 @@
   "window_title": "Fast Light - फ़ाइलें तुरंत खोजें",
   "search_hint": "फ़ाइलें खोजें",
   "searching": "NTFS वॉल्यूम अनुक्रमित हो रहे हैं...",
+  "indexing_progress": "{count} NTFS रिकॉर्ड अनुक्रमित...",
+  "indexing_building": "{count} रिकॉर्ड के लिए खोज अनुक्रमणिका बन रही है...",
   "searching_query": "खोज जारी है...",
   "no_results": "कोई मेल खाती फ़ाइल नहीं मिली",
   "results": "परिणाम",

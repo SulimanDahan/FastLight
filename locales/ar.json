@@ -2,6 +2,8 @@
   "window_title": "Fast Light - البحث عن الملفات فوراً",
   "search_hint": "ابحث عن الملفات",
   "searching": "جارٍ فهرسة وحدات NTFS...",
+  "indexing_progress": "تمت فهرسة {count} سجل من NTFS...",
+  "indexing_building": "جارٍ إنشاء فهرس البحث لـ {count} سجل...",
   "searching_query": "جارٍ البحث...",
   "no_results": "لم يتم العثور على ملفات مطابقة",
   "results": "النتائج",

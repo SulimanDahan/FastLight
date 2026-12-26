@@ -2,6 +2,8 @@
   "window_title": "Fast Light - 即时搜索文件",
   "search_hint": "搜索文件",
   "searching": "正在索引 NTFS 卷...",
+  "indexing_progress": "已索引 {count} 条 NTFS 记录...",
+  "indexing_building": "正在为 {count} 条记录构建搜索索引...",
   "searching_query": "正在搜索...",
   "no_results": "未找到匹配的文件",
   "results": "搜索结果",

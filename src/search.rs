@@ -7,14 +7,14 @@
 use crate::indexer::FileEntry;
 use fst::{automaton::Str, Automaton, IntoStreamer, Map, MapBuilder, Streamer};
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{HashMap, HashSet},
     sync::atomic::{AtomicBool, Ordering},
 };
 
 /// An in-memory filename index used for cancellable UI searches.
 pub struct SearchIndex {
     entries: Vec<FileEntry>,
-    trigrams: BTreeMap<String, Vec<usize>>,
+    trigrams: HashMap<String, Vec<usize>>,
     prefix_fst: Option<Map<Vec<u8>>>,
     fst_ids: Vec<usize>,
 }
@@ -23,7 +23,7 @@ impl Default for SearchIndex {
     fn default() -> Self {
         Self {
             entries: Vec::new(),
-            trigrams: BTreeMap::new(),
+            trigrams: HashMap::new(),
             prefix_fst: None,
             fst_ids: Vec::new(),
         }
@@ -35,12 +35,17 @@ impl SearchIndex {
     pub fn replace(&mut self, entries: Vec<FileEntry>) {
         self.entries = entries;
         self.trigrams.clear();
-        let mut keys = self
+        let normalized_names = self
             .entries
             .iter()
+            .map(|entry| normalize(&entry.name))
+            .collect::<Vec<_>>();
+        let mut keys = normalized_names
+            .iter()
             .enumerate()
-            .map(|(index, entry)| {
-                let mut key = normalize(&entry.name).into_bytes();
+            .map(|(index, name)| {
+                let mut key = Vec::with_capacity(name.len() + 9);
+                key.extend_from_slice(name.as_bytes());
                 key.push(0);
                 key.extend_from_slice(&(index as u64).to_be_bytes());
                 (key, index)
@@ -58,8 +63,7 @@ impl SearchIndex {
         }
         builder.finish().expect("finish in-memory FST");
         self.prefix_fst = Map::new(fst_bytes).ok();
-        for (index, entry) in self.entries.iter().enumerate() {
-            let normalized = normalize(&entry.name);
+        for (index, normalized) in normalized_names.iter().enumerate() {
             for gram in normalized.chars().collect::<Vec<_>>().windows(3) {
                 self.trigrams
                     .entry(gram.iter().copied().collect())

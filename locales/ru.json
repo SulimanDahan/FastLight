@@ -2,6 +2,8 @@
   "window_title": "Fast Light — мгновенный поиск файлов",
   "search_hint": "Поиск файлов",
   "searching": "Индексация томов NTFS...",
+  "indexing_progress": "Проиндексировано записей NTFS: {count}...",
+  "indexing_building": "Создание поискового индекса для записей: {count}...",
   "searching_query": "Выполняется поиск...",
   "no_results": "Подходящие файлы не найдены",
   "results": "Результаты",

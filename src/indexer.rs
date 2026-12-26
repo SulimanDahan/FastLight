@@ -3,6 +3,8 @@
 //! Entries contain the NTFS file-reference numbers needed to reconstruct paths
 //! from the parent-reference graph returned by the MFT enumerator.
 
+use std::collections::HashMap;
+
 #[derive(Clone, Debug)]
 pub struct FileEntry {
     pub name: String,
@@ -37,42 +39,48 @@ pub fn format_file_size(size: Option<u64>) -> String {
 pub fn build_paths(mut entries: Vec<FileEntry>, volume: &str) -> Vec<FileEntry> {
     let parents = entries
         .iter()
-        .map(|entry| {
-            (
-                entry.file_reference,
-                (entry.name.clone(), entry.parent_reference),
-            )
-        })
-        .collect::<std::collections::HashMap<_, _>>();
-    let mut resolved = std::collections::HashMap::<u64, String>::new();
-    for entry in &mut entries {
-        if let Some(path) = resolved.get(&entry.file_reference) {
-            entry.path = path.clone();
+        .enumerate()
+        .map(|(index, entry)| (entry.file_reference, index))
+        .collect::<HashMap<_, _>>();
+    let mut resolved = HashMap::<u64, String>::with_capacity(entries.len());
+    let mut visited = vec![0usize; entries.len()];
+    let mut chain = Vec::new();
+
+    for index in 0..entries.len() {
+        let reference = entries[index].file_reference;
+        if let Some(path) = resolved.get(&reference) {
+            entries[index].path = path.clone();
             continue;
         }
-        let mut chain = Vec::new();
-        let mut current = entry.file_reference;
-        let mut seen = std::collections::HashSet::new();
-        while !resolved.contains_key(&current) && current != 5 && seen.insert(current) {
-            let Some((name, parent)) = parents.get(&current) else {
+
+        chain.clear();
+        let generation = index + 1;
+        let mut current = reference;
+        while current != 5 && !resolved.contains_key(&current) {
+            let Some(&parent_index) = parents.get(&current) else {
                 break;
             };
-            chain.push((current, name.clone()));
-            current = *parent;
+            if visited[parent_index] == generation {
+                break;
+            }
+            visited[parent_index] = generation;
+            chain.push(parent_index);
+            current = entries[parent_index].parent_reference;
         }
         let mut path = resolved
             .get(&current)
             .cloned()
             .unwrap_or_else(|| volume.to_owned());
-        for (reference, name) in chain.into_iter().rev() {
-            if !name.is_empty() {
+        for parent_index in chain.iter().rev().copied() {
+            let entry = &entries[parent_index];
+            if !entry.name.is_empty() {
                 path.push('\\');
-                path.push_str(&name);
+                path.push_str(&entry.name);
             }
-            resolved.insert(reference, path.clone());
+            resolved.insert(entry.file_reference, path.clone());
         }
-        entry.path = resolved
-            .get(&entry.file_reference)
+        entries[index].path = resolved
+            .get(&reference)
             .cloned()
             .unwrap_or_else(|| volume.to_owned());
     }
@@ -81,12 +89,32 @@ pub fn build_paths(mut entries: Vec<FileEntry>, volume: &str) -> Vec<FileEntry> 
 
 #[cfg(test)]
 mod tests {
-    use super::format_file_size;
+    use super::{build_paths, format_file_size, FileEntry};
+
+    fn entry(name: &str, file_reference: u64, parent_reference: u64) -> FileEntry {
+        FileEntry {
+            name: name.to_owned(),
+            path: String::new(),
+            size: None,
+            is_directory: true,
+            file_reference,
+            parent_reference,
+        }
+    }
 
     #[test]
     fn formats_file_sizes_in_binary_units() {
         assert_eq!(format_file_size(Some(0)), "0 B");
         assert_eq!(format_file_size(Some(1536)), "1.5 KiB");
         assert_eq!(format_file_size(None), "—");
+    }
+
+    #[test]
+    fn reconstructs_paths_when_mft_records_are_out_of_order() {
+        let entries = vec![entry("file.txt", 11, 10), entry("Documents", 10, 5)];
+        let entries = build_paths(entries, "C:");
+
+        assert_eq!(entries[0].path, "C:\\Documents\\file.txt");
+        assert_eq!(entries[1].path, "C:\\Documents");
     }
 }

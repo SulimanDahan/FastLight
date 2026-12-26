@@ -35,17 +35,19 @@ use windows::{
                 DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DWM_WINDOW_CORNER_PREFERENCE,
             },
             Gdi::{
-                BeginPaint, CreatePen, CreateSolidBrush, DeleteObject, Ellipse, EndPaint,
-                InvalidateRect, LineTo, MoveToEx, RoundRect, ScreenToClient, SelectObject,
-                SetBkColor, SetTextColor, HBRUSH, HDC, HGDIOBJ, PAINTSTRUCT, PS_SOLID,
+                BeginPaint, CreatePen, CreateSolidBrush, DeleteObject, Ellipse, EndPaint, FillRect,
+                GetSysColor, InvalidateRect, LineTo, MoveToEx, RoundRect, ScreenToClient,
+                SelectObject, SetBkColor, SetTextColor, COLOR_HIGHLIGHT, HBRUSH, HDC, HGDIOBJ,
+                PAINTSTRUCT, PS_SOLID,
             },
         },
         System::LibraryLoader::GetModuleHandleW,
         System::{
             Com::{CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED},
             Registry::{
-                RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegSetValueExW, HKEY,
-                HKEY_CURRENT_USER, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ,
+                RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegGetValueW, RegOpenKeyExW,
+                RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE,
+                REG_SZ, RRF_RT_REG_DWORD,
             },
             SystemServices::{SS_CENTER, SS_CENTERIMAGE},
         },
@@ -118,6 +120,7 @@ struct AppState {
 
 pub enum IndexMessage {
     Progress(usize),
+    Building(usize),
     Complete(SearchIndex),
     Error(String),
 }
@@ -130,14 +133,24 @@ enum SearchMessage {
 }
 
 static APP: OnceLock<Mutex<AppState>> = OnceLock::new();
-static WINDOW_BRUSH: OnceLock<isize> = OnceLock::new();
-static SEARCH_BRUSH: OnceLock<isize> = OnceLock::new();
+static THEME: OnceLock<Mutex<ThemeState>> = OnceLock::new();
 static TASKBAR_CREATED_MESSAGE: OnceLock<u32> = OnceLock::new();
 
-const WINDOW_COLOR: COLORREF = COLORREF(0x001d_1d1d);
-const SEARCH_COLOR: COLORREF = COLORREF(0x002b_2b2b);
-const TEXT_COLOR: COLORREF = COLORREF(0x00f2_f2f2);
-const ACCENT_COLOR: COLORREF = COLORREF(0x00f5_9f_4c);
+#[derive(Clone, Copy)]
+struct ThemeColors {
+    window: COLORREF,
+    surface: COLORREF,
+    text: COLORREF,
+    border: COLORREF,
+    accent: COLORREF,
+    dark: bool,
+}
+
+struct ThemeState {
+    colors: ThemeColors,
+    window_brush: isize,
+    search_brush: isize,
+}
 
 struct ComApartment;
 
@@ -154,6 +167,127 @@ impl Drop for ComApartment {
     fn drop(&mut self) {
         unsafe {
             CoUninitialize();
+        }
+    }
+}
+
+fn system_theme() -> &'static Mutex<ThemeState> {
+    THEME.get_or_init(|| {
+        let colors = system_theme_colors();
+        Mutex::new(ThemeState {
+            colors,
+            window_brush: unsafe { CreateSolidBrush(colors.window).0 as isize },
+            search_brush: unsafe { CreateSolidBrush(colors.surface).0 as isize },
+        })
+    })
+}
+
+fn system_theme_colors() -> ThemeColors {
+    let key = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
+    let value_name = wide("AppsUseLightTheme");
+    let mut use_light_theme = 1u32;
+    let mut size = std::mem::size_of_val(&use_light_theme) as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            PCWSTR(key.as_ptr()),
+            PCWSTR(value_name.as_ptr()),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&mut use_light_theme as *mut u32).cast()),
+            Some(&mut size),
+        )
+    };
+    let dark = status.0 == 0 && use_light_theme == 0;
+    ThemeColors {
+        window: if dark {
+            COLORREF(0x001d_1d1d)
+        } else {
+            COLORREF(0x00f6_f6_f6)
+        },
+        surface: if dark {
+            COLORREF(0x002b_2b2b)
+        } else {
+            COLORREF(0x00ff_ffff)
+        },
+        text: if dark {
+            COLORREF(0x00f2_f2f2)
+        } else {
+            COLORREF(0x001b_1b1b)
+        },
+        border: if dark {
+            COLORREF(0x0044_4444)
+        } else {
+            COLORREF(0x00d6_d6d6)
+        },
+        accent: COLORREF(unsafe { GetSysColor(COLOR_HIGHLIGHT) }),
+        dark,
+    }
+}
+
+fn apply_system_theme(hwnd: HWND) {
+    let colors = system_theme_colors();
+    {
+        let mut theme = system_theme().lock().expect("application theme");
+        unsafe {
+            let _ = DeleteObject(HGDIOBJ(theme.window_brush as *mut _));
+            let _ = DeleteObject(HGDIOBJ(theme.search_brush as *mut _));
+            theme.window_brush = CreateSolidBrush(colors.window).0 as isize;
+            theme.search_brush = CreateSolidBrush(colors.surface).0 as isize;
+        }
+        theme.colors = colors;
+    }
+
+    unsafe {
+        let dark_mode = i32::from(colors.dark);
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            (&dark_mode as *const i32).cast(),
+            std::mem::size_of_val(&dark_mode) as u32,
+        );
+        let corner: DWM_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            (&corner as *const DWM_WINDOW_CORNER_PREFERENCE).cast(),
+            std::mem::size_of_val(&corner) as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR,
+            (&colors.border as *const COLORREF).cast(),
+            std::mem::size_of_val(&colors.border) as u32,
+        );
+    }
+
+    if let Some(results) = APP
+        .get()
+        .and_then(|state| state.lock().ok())
+        .and_then(|state| state.results)
+    {
+        let results = HWND(results as *mut _);
+        unsafe {
+            let _ = SendMessageW(
+                results,
+                LVM_SETBKCOLOR,
+                WPARAM(0),
+                LPARAM(colors.window.0 as isize),
+            );
+            let _ = SendMessageW(
+                results,
+                LVM_SETTEXTBKCOLOR,
+                WPARAM(0),
+                LPARAM(colors.window.0 as isize),
+            );
+            let _ = SendMessageW(
+                results,
+                LVM_SETTEXTCOLOR,
+                WPARAM(0),
+                LPARAM(colors.text.0 as isize),
+            );
+            let _ = InvalidateRect(results, None, true);
+            let _ = InvalidateRect(hwnd, None, true);
         }
     }
 }
@@ -240,7 +374,7 @@ fn create_main_window(instance: HINSTANCE, start_hidden: bool) -> windows::core:
         lpszClassName: class_name,
         lpfnWndProc: Some(window_proc),
         hCursor: unsafe { LoadCursorW(None, IDC_ARROW)? },
-        hbrBackground: window_brush(),
+        hbrBackground: HBRUSH::default(),
         ..Default::default()
     };
     if unsafe { RegisterClassW(&window_class) } == 0 {
@@ -292,8 +426,7 @@ fn create_main_window(instance: HINSTANCE, start_hidden: bool) -> windows::core:
             None,
         )
     }?;
-    apply_dark_window_style(hwnd);
-    refresh_settings_menu(hwnd)?;
+    apply_system_theme(hwnd);
     center_window(hwnd, !start_hidden);
     attempt_tray_icon(hwnd);
     unsafe {
@@ -323,39 +456,13 @@ fn create_main_window(instance: HINSTANCE, start_hidden: bool) -> windows::core:
 }
 
 fn window_brush() -> HBRUSH {
-    let handle = *WINDOW_BRUSH.get_or_init(|| unsafe { CreateSolidBrush(WINDOW_COLOR).0 as isize });
-    HBRUSH(handle as *mut _)
+    let theme = system_theme().lock().expect("application theme");
+    HBRUSH(theme.window_brush as *mut _)
 }
 
 fn search_brush() -> HBRUSH {
-    let handle = *SEARCH_BRUSH.get_or_init(|| unsafe { CreateSolidBrush(SEARCH_COLOR).0 as isize });
-    HBRUSH(handle as *mut _)
-}
-
-fn apply_dark_window_style(hwnd: HWND) {
-    unsafe {
-        let dark_mode = 1i32;
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_USE_IMMERSIVE_DARK_MODE,
-            (&dark_mode as *const i32).cast(),
-            std::mem::size_of_val(&dark_mode) as u32,
-        );
-        let corner: DWM_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND;
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_WINDOW_CORNER_PREFERENCE,
-            (&corner as *const DWM_WINDOW_CORNER_PREFERENCE).cast(),
-            std::mem::size_of_val(&corner) as u32,
-        );
-        let border = COLORREF(0x0038_3838);
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_BORDER_COLOR,
-            (&border as *const COLORREF).cast(),
-            std::mem::size_of_val(&border) as u32,
-        );
-    }
+    let theme = system_theme().lock().expect("application theme");
+    HBRUSH(theme.search_brush as *mut _)
 }
 
 fn sync_startup_entry(config: &Config) -> windows::core::Result<()> {
@@ -441,50 +548,6 @@ fn registry_status(status: WIN32_ERROR, message: &str) -> windows::core::Result<
             windows::core::HRESULT((0x8007_0000u32 | status.0) as i32),
             format!("{message} (Windows error {})", status.0),
         ))
-    }
-}
-
-fn refresh_settings_menu(hwnd: HWND) -> windows::core::Result<()> {
-    let Some(app) = APP.get() else {
-        return Ok(());
-    };
-    let menu = {
-        let app = app.lock().expect("application state");
-        let Some(locale) = app.locale.as_ref() else {
-            return Ok(());
-        };
-        let Some(config) = app.config.as_ref() else {
-            return Ok(());
-        };
-        create_settings_menu(locale, config)?
-    };
-    let previous = unsafe { GetMenu(hwnd) };
-    if let Err(error) = unsafe { SetMenu(hwnd, menu) } {
-        let _ = unsafe { DestroyMenu(menu) };
-        return Err(error);
-    }
-    if !previous.0.is_null() {
-        let _ = unsafe { DestroyMenu(previous) };
-    }
-    unsafe { DrawMenuBar(hwnd) }
-}
-
-fn create_settings_menu(locale: &Locale, config: &Config) -> windows::core::Result<HMENU> {
-    unsafe {
-        let menu = CreateMenu()?;
-        let settings = match create_settings_submenu(locale, config) {
-            Ok(settings) => settings,
-            Err(error) => {
-                let _ = DestroyMenu(menu);
-                return Err(error);
-            }
-        };
-        if let Err(error) = append_submenu(menu, settings, locale.text("settings")) {
-            let _ = DestroyMenu(settings);
-            let _ = DestroyMenu(menu);
-            return Err(error);
-        }
-        Ok(menu)
     }
 }
 
@@ -671,9 +734,6 @@ fn toggle_config_setting(hwnd: HWND, command_id: usize) {
         }
     }
     app.lock().expect("application state").config = Some(updated);
-    if let Err(error) = refresh_settings_menu(hwnd) {
-        show_window_creation_error(hwnd, error);
-    }
 }
 
 fn refresh_localized_ui(hwnd: HWND) {
@@ -740,9 +800,6 @@ fn refresh_localized_ui(hwnd: HWND) {
             0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
         );
-    }
-    if let Err(error) = refresh_settings_menu(hwnd) {
-        show_window_creation_error(hwnd, error);
     }
 }
 
@@ -831,12 +888,20 @@ unsafe extern "system" fn window_proc(
             let _ = SetFocus(edit);
             LRESULT(0)
         }
+        WM_ERASEBKGND => {
+            let hdc = HDC(wparam.0 as *mut _);
+            let mut client = RECT::default();
+            let _ = GetClientRect(hwnd, &mut client);
+            let _ = FillRect(hdc, &client, window_brush());
+            LRESULT(1)
+        }
         WM_PAINT => {
             let mut paint = PAINTSTRUCT::default();
             let hdc = BeginPaint(hwnd, &mut paint);
             let mut client = RECT::default();
             let _ = GetClientRect(hwnd, &mut client);
-            let pen = CreatePen(PS_SOLID, 1, ACCENT_COLOR);
+            let colors = system_theme().lock().expect("application theme").colors;
+            let pen = CreatePen(PS_SOLID, 1, colors.accent);
             let old_brush = SelectObject(hdc, HGDIOBJ(search_brush().0));
             let old_pen = SelectObject(hdc, HGDIOBJ(pen.0));
 
@@ -906,16 +971,22 @@ unsafe extern "system" fn window_proc(
             }
             LRESULT(0)
         }
+        WM_SETTINGCHANGE | WM_THEMECHANGED | WM_SYSCOLORCHANGE => {
+            apply_system_theme(hwnd);
+            LRESULT(0)
+        }
         WM_CTLCOLOREDIT => {
             let hdc = HDC(wparam.0 as *mut _);
-            let _ = SetTextColor(hdc, TEXT_COLOR);
-            let _ = SetBkColor(hdc, SEARCH_COLOR);
+            let colors = system_theme().lock().expect("application theme").colors;
+            let _ = SetTextColor(hdc, colors.text);
+            let _ = SetBkColor(hdc, colors.surface);
             LRESULT(search_brush().0 as isize)
         }
         WM_CTLCOLORSTATIC => {
             let hdc = HDC(wparam.0 as *mut _);
-            let _ = SetTextColor(hdc, TEXT_COLOR);
-            let _ = SetBkColor(hdc, WINDOW_COLOR);
+            let colors = system_theme().lock().expect("application theme").colors;
+            let _ = SetTextColor(hdc, colors.text);
+            let _ = SetBkColor(hdc, colors.window);
             LRESULT(window_brush().0 as isize)
         }
         WM_COMMAND => {
@@ -923,8 +994,6 @@ unsafe extern "system" fn window_proc(
             let notification = ((wparam.0 >> 16) & 0xffff) as u16;
             if command_id == ID_SEARCH && notification == EN_CHANGE as u16 {
                 schedule_search(hwnd);
-            } else if notification == 0 {
-                handle_settings_command(hwnd, command_id);
             }
             LRESULT(0)
         }
@@ -1060,10 +1129,11 @@ fn create_results_view(parent: HWND) -> windows::core::Result<HWND> {
             LPARAM(extended_style as isize),
         )
     };
+    let colors = system_theme().lock().expect("application theme").colors;
     for (message, color) in [
-        (LVM_SETBKCOLOR, WINDOW_COLOR),
-        (LVM_SETTEXTBKCOLOR, WINDOW_COLOR),
-        (LVM_SETTEXTCOLOR, TEXT_COLOR),
+        (LVM_SETBKCOLOR, colors.window),
+        (LVM_SETTEXTBKCOLOR, colors.window),
+        (LVM_SETTEXTCOLOR, colors.text),
     ] {
         let _ = unsafe { SendMessageW(list, message, WPARAM(0), LPARAM(color.0 as isize)) };
     }
@@ -1307,6 +1377,24 @@ fn display_results(results: HWND, entries: Vec<FileEntry>) -> Vec<FileEntry> {
     visible_entries
 }
 
+fn update_index_status(app: &AppState, count: usize, building: bool) {
+    let Some(status) = app.status else {
+        return;
+    };
+    let key = if building {
+        "indexing_building"
+    } else {
+        "indexing_progress"
+    };
+    let message = app
+        .locale
+        .as_ref()
+        .map(|locale| locale.text(key))
+        .unwrap_or(key)
+        .replace("{count}", &count.to_string());
+    set_status_text(status, &message, true);
+}
+
 fn poll_index(hwnd: HWND) {
     let Some(app) = APP.get() else { return };
     let mut app = app.lock().expect("application state");
@@ -1316,7 +1404,8 @@ fn poll_index(hwnd: HWND) {
     let mut completed = None;
     loop {
         match receiver.try_recv() {
-            Ok(IndexMessage::Progress(_count)) => {}
+            Ok(IndexMessage::Progress(count)) => update_index_status(&app, count, false),
+            Ok(IndexMessage::Building(count)) => update_index_status(&app, count, true),
             Ok(IndexMessage::Error(message)) => {
                 let text = wide(&message);
                 let app_name = wide(
