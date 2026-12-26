@@ -376,7 +376,14 @@ fn create_main_window(instance: HINSTANCE, start_hidden: bool) -> windows::core:
     }?;
     apply_system_theme(hwnd);
     center_window(hwnd, !start_hidden);
-    install_keyboard_hook(hwnd, instance)?;
+    let keyboard_hook_ready = if let Err(error) = install_keyboard_hook(hwnd, instance) {
+        // Double-modifier hotkeys require the low-level keyboard hook. If it
+        // cannot be installed, keep Alt+Space available as a reliable fallback.
+        let _ = error;
+        false
+    } else {
+        true
+    };
     attempt_tray_icon(hwnd);
     let hotkey = APP
         .get()
@@ -388,7 +395,14 @@ fn create_main_window(instance: HINSTANCE, start_hidden: bool) -> windows::core:
         .expect("application config")
         .hotkey
         .clone();
-    if let Err(error) = register_hotkeys(hwnd, &hotkey) {
+    if let Err(error) = register_hotkeys(
+        hwnd,
+        if keyboard_hook_ready {
+            hotkey.as_str()
+        } else {
+            "Alt+Space"
+        },
+    ) {
         show_user_error(hwnd, &localized("app_name"), &error.to_string());
     }
     unsafe {
@@ -636,7 +650,7 @@ unsafe extern "system" fn window_proc(
         WM_TRAY_CALLBACK => {
             match lparam.0 as u32 {
                 WM_LBUTTONUP | WM_LBUTTONDBLCLK | NIN_SELECT => restore_window(hwnd),
-                WM_RBUTTONUP => show_tray_menu(hwnd),
+                WM_RBUTTONUP | WM_CONTEXTMENU => show_tray_menu(hwnd),
                 _ => {}
             }
             LRESULT(0)

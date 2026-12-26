@@ -13,6 +13,7 @@ pub(super) fn toggle_window(hwnd: HWND) {
 
 pub(super) fn restore_window(hwnd: HWND) {
     unsafe {
+        let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = ShowWindow(hwnd, SW_RESTORE);
         center_window(hwnd, true);
         let _ = SetForegroundWindow(hwnd);
@@ -76,6 +77,12 @@ pub(super) fn attempt_tray_icon(hwnd: HWND) {
                 show_window_creation_error(hwnd, windows::core::Error::from_win32());
                 return;
             }
+
+            // A tray notification can fail during Explorer startup or when the
+            // shell is unavailable. Do not leave an elevated/background instance
+            // invisible in that case; it can still be used until the tray retries.
+            let _ = unsafe { ShowWindow(hwnd, SW_SHOW) };
+            center_window(hwnd, true);
 
             if should_show_error && failures >= TRAY_RETRY_NOTICE_AFTER {
                 let _ = unsafe { ShowWindow(hwnd, SW_SHOW) };
