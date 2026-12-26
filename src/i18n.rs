@@ -1,12 +1,20 @@
+//! External locale loading and Windows language detection.
+//!
+//! Locale files are flat JSON objects stored beside the executable. This module
+//! deliberately uses a small parser so UI translations do not require a
+//! platform-specific runtime component.
+
 use std::{collections::HashMap, fs, io, path::PathBuf};
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
 
+/// A loaded locale and its localized flat-string table.
 pub struct Locale {
     pub code: String,
     strings: HashMap<String, String>,
 }
 
 impl Locale {
+    /// Loads a locale JSON file beside the executable or in the current directory.
     pub fn load(code: &str) -> io::Result<Self> {
         let path = locale_directory()?.join(format!("{code}.json"));
         let content = fs::read_to_string(path)?;
@@ -17,10 +25,12 @@ impl Locale {
         })
     }
 
+    /// Returns the localized value for `key`, or the key itself as a fallback.
     pub fn text<'a>(&'a self, key: &'a str) -> &'a str {
         self.strings.get(key).map(String::as_str).unwrap_or(key)
     }
 
+    /// Maps the Windows user-interface language identifier to a supported locale code.
     pub fn system_code() -> &'static str {
         let language = unsafe { GetUserDefaultUILanguage() };
         match language & 0x03ff {
@@ -40,11 +50,13 @@ impl Locale {
         }
     }
 
+    /// Reports whether this locale uses right-to-left layout.
     pub fn is_rtl(&self) -> bool {
         matches!(self.code.as_str(), "ar" | "fa" | "ur" | "he")
     }
 }
 
+/// Searches beside the executable, then the current directory, for the locale folder.
 fn locale_directory() -> io::Result<PathBuf> {
     let executable = std::env::current_exe()?;
     let executable_directory = executable.parent().ok_or_else(|| {
@@ -66,6 +78,7 @@ fn locale_directory() -> io::Result<PathBuf> {
     Ok(beside_executable)
 }
 
+/// Parses a flat JSON locale object into a key-to-string map.
 fn parse_flat_json(source: &str) -> io::Result<HashMap<String, String>> {
     let mut result = HashMap::new();
     let mut chars = source.chars().peekable();
@@ -100,12 +113,14 @@ fn parse_flat_json(source: &str) -> io::Result<HashMap<String, String>> {
     Ok(result)
 }
 
+/// Skips JSON whitespace and separator commas while parsing.
 fn skip_space_and_commas(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
     while matches!(chars.peek(), Some(ch) if ch.is_whitespace() || *ch == ',') {
         chars.next();
     }
 }
 
+/// Parses one UTF-8 JSON string while rejecting invalid control characters and escapes.
 fn parse_json_string(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> io::Result<String> {
     if chars.next() != Some('"') {
         return Err(invalid_locale());
@@ -129,6 +144,7 @@ fn parse_json_string(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> io
     Err(invalid_locale())
 }
 
+/// Creates the standard error used for malformed locale JSON.
 fn invalid_locale() -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidData,

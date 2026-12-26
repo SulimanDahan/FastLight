@@ -2,6 +2,8 @@
   "window_title": "Fast Light - جستجوی فوری فایل‌ها",
   "search_hint": "جستجوی فایل‌ها",
   "searching": "در حال نمایه‌سازی درایوهای NTFS...",
+  "searching_query": "در حال جستجو...",
+  "no_results": "فایلی مطابق پیدا نشد",
   "results": "نتایج",
   "file_name": "نام",
   "file_path": "مسیر",

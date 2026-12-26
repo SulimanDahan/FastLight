@@ -1,3 +1,9 @@
+//! In-memory filename search indexing.
+//!
+//! The search index combines an immutable FST for normalized prefix lookups
+//! with a trigram map for substring candidates. Searches may be cancelled
+//! cooperatively while they are building or filtering candidate entries.
+
 use crate::indexer::FileEntry;
 use fst::{automaton::Str, Automaton, IntoStreamer, Map, MapBuilder, Streamer};
 use std::{
@@ -5,6 +11,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
+/// An in-memory filename index used for cancellable UI searches.
 pub struct SearchIndex {
     entries: Vec<FileEntry>,
     trigrams: BTreeMap<String, Vec<usize>>,
@@ -24,6 +31,7 @@ impl Default for SearchIndex {
 }
 
 impl SearchIndex {
+    /// Replaces the complete entry set and rebuilds its FST and trigram indexes.
     pub fn replace(&mut self, entries: Vec<FileEntry>) {
         self.entries = entries;
         self.trigrams.clear();
@@ -61,11 +69,13 @@ impl SearchIndex {
         }
     }
 
+    /// Returns up to `limit` matching entries, or an empty result for an empty query.
     pub fn results(&self, query: &str, limit: usize) -> Vec<FileEntry> {
         self.results_cancellable(query, limit, &AtomicBool::new(false))
             .unwrap_or_default()
     }
 
+    /// Runs a search that can be cancelled by setting the shared atomic flag.
     pub fn results_cancellable(
         &self,
         query: &str,

@@ -1,3 +1,9 @@
+//! NTFS MFT enumeration through Win32 volume APIs.
+//!
+//! This module opens fixed-volume devices and uses `FSCTL_ENUM_USN_DATA` to
+//! collect file records without walking the directory tree. The UI and search
+//! layers receive a completed in-memory `SearchIndex` through a channel.
+
 use crate::{
     indexer::{build_paths, FileEntry},
     search::SearchIndex,
@@ -9,9 +15,10 @@ use windows::{
     Win32::{
         Foundation::{CloseHandle, GENERIC_READ, HANDLE, INVALID_HANDLE_VALUE},
         Storage::FileSystem::{
-            CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_READ, FILE_SHARE_WRITE,
-            OPEN_EXISTING,
+            CreateFileW, GetDriveTypeW, GetVolumeInformationW, FILE_FLAG_BACKUP_SEMANTICS,
+            FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
         },
+        System::WindowsProgramming::DRIVE_FIXED,
         System::IO::DeviceIoControl,
     },
 };
@@ -46,12 +53,18 @@ struct MftEnumData {
     high_usn: i64,
 }
 
+/// Enumerates available NTFS volumes and sends progress, errors, and the final index to the UI.
 pub fn enumerate_all_volumes(sender: crossbeam_channel::Sender<IndexMessage>) {
     let mut all = Vec::new();
     for letter in b'C'..=b'Z' {
         let volume = format!("{}:", letter as char);
-        if !volume_is_ready(&volume) {
-            continue;
+        match is_fixed_ntfs_volume(&volume) {
+            Ok(true) => {}
+            Ok(false) => continue,
+            Err(error) => {
+                let _ = sender.send(IndexMessage::Error(format!("{volume} {error}")));
+                continue;
+            }
         }
         match enumerate_volume(&volume) {
             Ok(mut entries) => all.append(&mut entries),
@@ -66,9 +79,32 @@ pub fn enumerate_all_volumes(sender: crossbeam_channel::Sender<IndexMessage>) {
     let _ = sender.send(IndexMessage::Complete(index));
 }
 
-fn volume_is_ready(volume: &str) -> bool {
+fn is_fixed_ntfs_volume(volume: &str) -> windows::core::Result<bool> {
     let root = format!("{volume}\\");
-    std::path::Path::new(&root).exists()
+    let wide = root.encode_utf16().chain(Some(0)).collect::<Vec<_>>();
+    if unsafe { GetDriveTypeW(PCWSTR(wide.as_ptr())) } != DRIVE_FIXED {
+        return Ok(false);
+    }
+
+    let mut filesystem_name = [0u16; 32];
+    unsafe {
+        GetVolumeInformationW(
+            PCWSTR(wide.as_ptr()),
+            None,
+            None,
+            None,
+            None,
+            Some(&mut filesystem_name),
+        )
+    }?;
+
+    Ok(String::from_utf16_lossy(
+        &filesystem_name[..filesystem_name
+            .iter()
+            .position(|unit| *unit == 0)
+            .unwrap_or(32)],
+    )
+    .eq_ignore_ascii_case("NTFS"))
 }
 
 fn enumerate_volume(volume: &str) -> io::Result<Vec<FileEntry>> {

@@ -13,6 +13,65 @@ cargo build --release --target x86_64-pc-windows-msvc
 
 The executable is `target\x86_64-pc-windows-msvc\release\FastLight.exe`. Copy the `locales` directory next to the executable. No installer is needed. NTFS volume access may require running with sufficient permissions; inaccessible volumes are reported in the application.
 
+## Developer guide
+
+### Architecture
+
+Fast Light is a native Win32 application with a small, intentionally independent module layout:
+
+| Module | Responsibility |
+| --- | --- |
+| `src/main.rs` | Defines the Windows/non-Windows entry points and startup error handling. |
+| `src/mft.rs` | Opens NTFS volumes and enumerates filenames with `FSCTL_GET_NTFS_VOLUME_DATA` and `FSCTL_ENUM_USN_DATA`. |
+| `src/indexer.rs` | Reconstructs full paths from NTFS parent references and represents indexed files. |
+| `src/search.rs` | Builds the in-memory FST/trigram index and performs normalized, cancellable searches. |
+| `src/ui.rs` | Owns the Win32 window, message loop, result view, hotkeys, tray icon, and settings commands. |
+| `src/config.rs` | Loads and saves `%APPDATA%\FastLight\config.json`. |
+| `src/i18n.rs` | Loads external locale JSON, detects the Windows UI language, and identifies RTL locales. |
+| `build.rs` | Copies locale resources into the build output and embeds the Windows application manifest. |
+
+### Index and search flow
+
+1. `mft::enumerate_all_volumes` sends progress and errors back to the UI channel while scanning drives C: through Z:.
+2. `mft::enumerate_volume` opens each available volume and reads USN records in batches.
+3. `indexer::build_paths` resolves every file-reference number to its parent chain and produces a complete Windows path.
+4. `search::SearchIndex::replace` stores the entries and builds a prefix FST plus a trigram candidate map.
+5. The UI debounces input, runs searches on a background thread, and replaces result rows when the search completes.
+
+Searches normalize text before matching. The normalizer lowercases Unicode text, removes Arabic diacritics, and maps common Arabic letter variants. Queries use a prefix FST for fast starts-with matching, trigram intersections for substring matching, and `*`/`?` wildcard matching.
+
+### Threading model
+
+The UI message loop, indexing worker, and search workers communicate with crossbeam channels. The search worker receives a shared cancellation flag and periodically checks it. When a newer query starts, the UI cancels the older search before the debounced search timer launches it again.
+
+### Configuration
+
+The configuration file is a flat JSON object at `%APPDATA%\FastLight\config.json`:
+
+```json
+{
+  "language": "en",
+  "followSystemLanguage": true,
+  "hotkey": "Alt+Space",
+  "startWithWindows": true,
+  "startMinimizedToTray": true
+}
+```
+
+Missing keys receive defaults. Locale resources are flat JSON objects in `locales/*.json`; keys are looked up by the UI and fallback to the key itself if a translation is unavailable.
+
+### Validation
+
+Run the native Windows cross-target checks when the MSVC toolchain and Windows SDK are available:
+
+```powershell
+rustup target add x86_64-pc-windows-msvc
+cargo test --target x86_64-pc-windows-msvc
+cargo build --release --target x86_64-pc-windows-msvc
+```
+
+On a non-Windows host, `cargo test` still validates index/search unit tests where possible, while the Win32 modules are excluded.
+
 ## Current functionality
 
 - Native Win32 search window with a live query field and result list.
@@ -20,10 +79,10 @@ The executable is `target\x86_64-pc-windows-msvc\release\FastLight.exe`. Copy th
 - In-memory prefix FST and trigram candidate index, case-insensitive search, wildcard matching, and Arabic diacritic/Alef/Yeh/Teh Marbuta normalization.
 - Debounced, cancellable background searches; result rows include the file name, path, and size.
 - Alt+Space and Ctrl+Alt+F global show/hide shortcuts; conflicting registrations are reported.
-- A notification-area icon keeps the app running when its window is minimized or closed; use its menu to show or exit.
+- A notification-area icon keeps the app running when its window is minimized or closed; registration is retried if Explorer is not ready and restored after Explorer restarts.
 - Right-click a result to open the native Windows Shell context menu.
 - The Settings menu changes the interface language or follows Windows, and toggles Windows startup and minimized startup; changes are saved in `%APPDATA%\FastLight\config.json`.
-- Windows startup integration is enabled by default and launches Fast Light hidden in the notification area. The `startWithWindows` and `startMinimizedToTray` values in `%APPDATA%\FastLight\config.json` control this behavior.
+- Windows startup integration is enabled by default and launches Fast Light hidden in the notification area. The `startWithWindows` and `startMinimizedToTray` values in `%APPDATA%\FastLight\config.json` control this behavior. Because the app requests administrator privileges, Windows may require UAC confirmation at sign-in; if elevation is canceled or blocked, it cannot create a tray icon.
 - UTF-8 external locale resources for Arabic, English, French, German, Spanish, Chinese, Russian, Turkish, Persian, Urdu, and Hindi. The Windows UI language selects the initial locale; RTL window layout is enabled for Arabic, Persian, and Urdu.
 - Double-click a result to open the indexed path.
 

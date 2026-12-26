@@ -2,6 +2,8 @@
   "window_title": "Fast Light - Dosyaları Anında Ara",
   "search_hint": "Dosyaları ara",
   "searching": "NTFS birimleri dizinleniyor...",
+  "searching_query": "Aranıyor...",
+  "no_results": "Eşleşen dosya bulunamadı",
   "results": "Sonuçlar",
   "file_name": "Ad",
   "file_path": "Yol",

@@ -2,6 +2,8 @@
   "window_title": "Fast Light - فائلیں فوراً تلاش کریں",
   "search_hint": "فائلیں تلاش کریں",
   "searching": "NTFS والیوم کی فہرست بن رہی ہے...",
+  "searching_query": "تلاش جاری ہے...",
+  "no_results": "مماثل فائل نہیں ملی",
   "results": "نتائج",
   "file_name": "نام",
   "file_path": "راستہ",

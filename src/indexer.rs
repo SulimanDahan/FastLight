@@ -1,3 +1,8 @@
+//! Shared file-entry representation and NTFS path reconstruction.
+//!
+//! Entries contain the NTFS file-reference numbers needed to reconstruct paths
+//! from the parent-reference graph returned by the MFT enumerator.
+
 #[derive(Clone, Debug)]
 pub struct FileEntry {
     pub name: String,
@@ -8,6 +13,7 @@ pub struct FileEntry {
     pub parent_reference: u64,
 }
 
+/// Formats a byte count using binary units for display in the result list.
 pub fn format_file_size(size: Option<u64>) -> String {
     let Some(size) = size else {
         return "—".to_owned();
@@ -27,6 +33,7 @@ pub fn format_file_size(size: Option<u64>) -> String {
     }
 }
 
+/// Reconstructs full Windows paths from NTFS file and parent references.
 pub fn build_paths(mut entries: Vec<FileEntry>, volume: &str) -> Vec<FileEntry> {
     let parents = entries
         .iter()

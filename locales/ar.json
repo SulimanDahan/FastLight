@@ -2,6 +2,8 @@
   "window_title": "Fast Light - البحث عن الملفات فوراً",
   "search_hint": "ابحث عن الملفات",
   "searching": "جارٍ فهرسة وحدات NTFS...",
+  "searching_query": "جارٍ البحث...",
+  "no_results": "لم يتم العثور على ملفات مطابقة",
   "results": "النتائج",
   "file_name": "الاسم",
   "file_path": "المسار",

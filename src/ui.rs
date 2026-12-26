@@ -1,3 +1,9 @@
+//! Native Win32 application window and message-loop implementation.
+//!
+//! This module owns the search UI, result list, global hotkeys, tray lifecycle,
+//! settings menu, shell integration, and communication with the index/search
+//! worker threads.
+
 use crate::{
     config::Config,
     i18n::Locale,
@@ -41,6 +47,7 @@ use windows::{
                 RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegSetValueExW, HKEY,
                 HKEY_CURRENT_USER, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ,
             },
+            SystemServices::{SS_CENTER, SS_CENTERIMAGE},
         },
         UI::{
             Controls::{
@@ -75,6 +82,9 @@ const TIMER_SEARCH: usize = 2;
 const SEARCH_DEBOUNCE_MS: u32 = 200;
 const WM_TRAY_CALLBACK: u32 = WM_APP + 1;
 const TRAY_ICON_ID: u32 = 1;
+const TIMER_TRAY_RETRY: usize = 3;
+const TRAY_RETRY_INTERVAL_MS: u32 = 1_000;
+const TRAY_RETRY_NOTICE_AFTER: usize = 10;
 const TRAY_MENU_SHOW: usize = 3001;
 const TRAY_MENU_EXIT: usize = 3002;
 const MENU_FOLLOW_SYSTEM: usize = 2000;
@@ -91,6 +101,7 @@ thread_local! {
 struct AppState {
     search: Option<isize>,
     results: Option<isize>,
+    status: Option<isize>,
     index: Arc<SearchIndex>,
     receiver: Option<Receiver<IndexMessage>>,
     search_sender: Option<crossbeam_channel::Sender<SearchMessage>>,
@@ -100,6 +111,8 @@ struct AppState {
     result_rows: Vec<FileEntry>,
     config: Option<Config>,
     locale: Option<Locale>,
+    tray_icon_failures: usize,
+    tray_error_shown: bool,
 }
 
 pub enum IndexMessage {
@@ -118,6 +131,7 @@ enum SearchMessage {
 static APP: OnceLock<Mutex<AppState>> = OnceLock::new();
 static WINDOW_BRUSH: OnceLock<isize> = OnceLock::new();
 static SEARCH_BRUSH: OnceLock<isize> = OnceLock::new();
+static TASKBAR_CREATED_MESSAGE: OnceLock<u32> = OnceLock::new();
 
 const WINDOW_COLOR: COLORREF = COLORREF(0x001d_1d1d);
 const SEARCH_COLOR: COLORREF = COLORREF(0x002b_2b2b);
@@ -205,6 +219,12 @@ pub fn run() -> windows::core::Result<()> {
 }
 
 fn create_main_window(instance: HINSTANCE, start_hidden: bool) -> windows::core::Result<HWND> {
+    let taskbar_created_message = *TASKBAR_CREATED_MESSAGE
+        .get_or_init(|| unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) });
+    if taskbar_created_message == 0 {
+        return Err(windows::core::Error::from_win32());
+    }
+
     let common_controls = INITCOMMONCONTROLSEX {
         dwSize: std::mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
         dwICC: ICC_LISTVIEW_CLASSES,
@@ -274,7 +294,7 @@ fn create_main_window(instance: HINSTANCE, start_hidden: bool) -> windows::core:
     apply_dark_window_style(hwnd);
     refresh_settings_menu(hwnd)?;
     center_window(hwnd, !start_hidden);
-    add_tray_icon(hwnd)?;
+    attempt_tray_icon(hwnd);
     unsafe {
         if RegisterHotKey(hwnd, HOTKEY_PRIMARY, MOD_ALT, VK_SPACE.0 as u32).is_err() {
             let message = wide(&localized("hotkey_conflict"));
@@ -753,6 +773,26 @@ unsafe extern "system" fn window_proc(
                     return LRESULT(-1);
                 }
             };
+            let status = match CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                PCWSTR(wide(&localized("searching")).as_ptr()),
+                WS_CHILD | WS_VISIBLE | WINDOW_STYLE(SS_CENTER.0 | SS_CENTERIMAGE.0),
+                24,
+                112,
+                732,
+                300,
+                hwnd,
+                HMENU::default(),
+                HINSTANCE::default(),
+                None,
+            ) {
+                Ok(status) => status,
+                Err(error) => {
+                    show_window_creation_error(hwnd, error);
+                    return LRESULT(-1);
+                }
+            };
             let cue = wide(&localized("search_hint"));
             let _ = SendMessageW(
                 edit,
@@ -764,6 +804,7 @@ unsafe extern "system" fn window_proc(
                 let mut state = state.lock().expect("application state");
                 state.search = Some(edit.0 as isize);
                 state.results = Some(results.0 as isize);
+                state.status = Some(status.0 as isize);
             }
             let _ = SetFocus(edit);
             LRESULT(0)
@@ -795,6 +836,7 @@ unsafe extern "system" fn window_proc(
             }
             let width = (lparam.0 as u32 & 0xffff) as i32;
             let height = ((lparam.0 as u32 >> 16) & 0xffff) as i32;
+            let list_width = (width - 32).max(100);
             if let Some(state) = APP.get() {
                 let state = state.lock().expect("application state");
                 if let Some(search) = state.search {
@@ -810,7 +852,6 @@ unsafe extern "system" fn window_proc(
                 }
                 if let Some(results) = state.results {
                     let results = HWND(results as *mut _);
-                    let list_width = (width - 32).max(100);
                     let _ = SetWindowPos(
                         results,
                         HWND::default(),
@@ -829,6 +870,17 @@ unsafe extern "system" fn window_proc(
                     );
                     let _ = SendMessageW(results, LVM_SETCOLUMNWIDTH, WPARAM(2), LPARAM(100));
                 }
+                if let Some(status) = state.status {
+                    let _ = SetWindowPos(
+                        HWND(status as *mut _),
+                        HWND::default(),
+                        24,
+                        112,
+                        list_width,
+                        (height - 134).max(40),
+                        SWP_NOZORDER,
+                    );
+                }
             }
             LRESULT(0)
         }
@@ -837,6 +889,12 @@ unsafe extern "system" fn window_proc(
             let _ = SetTextColor(hdc, TEXT_COLOR);
             let _ = SetBkColor(hdc, SEARCH_COLOR);
             LRESULT(search_brush().0 as isize)
+        }
+        WM_CTLCOLORSTATIC => {
+            let hdc = HDC(wparam.0 as *mut _);
+            let _ = SetTextColor(hdc, TEXT_COLOR);
+            let _ = SetBkColor(hdc, WINDOW_COLOR);
+            LRESULT(window_brush().0 as isize)
         }
         WM_COMMAND => {
             let command_id = (wparam.0 & 0xffff) as usize;
@@ -879,6 +937,15 @@ unsafe extern "system" fn window_proc(
             }
             LRESULT(0)
         }
+        message if TASKBAR_CREATED_MESSAGE.get() == Some(&message) => {
+            if let Some(app) = APP.get() {
+                let mut app = app.lock().expect("application state");
+                app.tray_icon_failures = 0;
+                app.tray_error_shown = false;
+            }
+            attempt_tray_icon(hwnd);
+            LRESULT(0)
+        }
         WM_TIMER => {
             match wparam.0 {
                 TIMER_INDEX => {
@@ -889,6 +956,7 @@ unsafe extern "system" fn window_proc(
                     let _ = KillTimer(hwnd, TIMER_SEARCH);
                     start_search(hwnd);
                 }
+                TIMER_TRAY_RETRY => attempt_tray_icon(hwnd),
                 _ => {}
             }
             LRESULT(0)
@@ -909,6 +977,7 @@ unsafe extern "system" fn window_proc(
             remove_tray_icon(hwnd);
             let _ = KillTimer(hwnd, TIMER_INDEX);
             let _ = KillTimer(hwnd, TIMER_SEARCH);
+            let _ = KillTimer(hwnd, TIMER_TRAY_RETRY);
             if let Some(state) = APP.get() {
                 if let Some(search) = state
                     .lock()
@@ -1025,6 +1094,14 @@ fn clear_results() {
         };
     }
     app.result_rows.clear();
+    if let Some(status) = app.status {
+        let text = app
+            .locale
+            .as_ref()
+            .map(|locale| locale.text("search_hint"))
+            .unwrap_or("search_hint");
+        set_status_text(status, text, true);
+    }
 }
 
 fn start_search(hwnd: HWND) {
@@ -1063,6 +1140,13 @@ fn start_search(hwnd: HWND) {
             sender,
         )
     };
+    if let Some(status) = APP
+        .get()
+        .and_then(|state| state.lock().ok())
+        .and_then(|state| state.status)
+    {
+        set_status_text(status, &localized("searching_query"), true);
+    }
 
     let worker_cancelled = Arc::clone(&cancelled);
     let result = thread::Builder::new()
@@ -1123,7 +1207,19 @@ fn poll_search_results() {
         let Some(results) = app.results else {
             continue;
         };
+        let empty = entries.is_empty();
         app.result_rows = display_results(HWND(results as *mut _), entries);
+        if let Some(status) = app.status {
+            let text = if empty {
+                app.locale
+                    .as_ref()
+                    .map(|locale| locale.text("no_results"))
+                    .unwrap_or("no_results")
+            } else {
+                ""
+            };
+            set_status_text(status, text, empty);
+        }
         app.active_search = None;
     }
 }
@@ -1261,6 +1357,46 @@ fn add_tray_icon(hwnd: HWND) -> windows::core::Result<()> {
         return Err(windows::core::Error::from_win32());
     }
     Ok(())
+}
+
+fn attempt_tray_icon(hwnd: HWND) {
+    match add_tray_icon(hwnd) {
+        Ok(()) => {
+            let _ = unsafe { KillTimer(hwnd, TIMER_TRAY_RETRY) };
+            if let Some(app) = APP.get() {
+                let mut app = app.lock().expect("application state");
+                app.tray_icon_failures = 0;
+                app.tray_error_shown = false;
+            }
+        }
+        Err(error) => {
+            let (failures, should_show_error) = if let Some(app) = APP.get() {
+                let mut app = app.lock().expect("application state");
+                app.tray_icon_failures = app.tray_icon_failures.saturating_add(1);
+                let should_show_error =
+                    app.tray_icon_failures >= TRAY_RETRY_NOTICE_AFTER && !app.tray_error_shown;
+                if should_show_error {
+                    app.tray_error_shown = true;
+                }
+                (app.tray_icon_failures, should_show_error)
+            } else {
+                (TRAY_RETRY_NOTICE_AFTER, true)
+            };
+
+            if unsafe { SetTimer(hwnd, TIMER_TRAY_RETRY, TRAY_RETRY_INTERVAL_MS, None) } == 0 {
+                let _ = unsafe { ShowWindow(hwnd, SW_SHOW) };
+                center_window(hwnd, true);
+                show_window_creation_error(hwnd, windows::core::Error::from_win32());
+                return;
+            }
+
+            if should_show_error && failures >= TRAY_RETRY_NOTICE_AFTER {
+                let _ = unsafe { ShowWindow(hwnd, SW_SHOW) };
+                center_window(hwnd, true);
+                show_window_creation_error(hwnd, error);
+            }
+        }
+    }
 }
 
 fn remove_tray_icon(hwnd: HWND) {
@@ -1497,6 +1633,15 @@ fn forward_shell_menu_message(message: u32, wparam: WPARAM, lparam: LPARAM) -> O
 
 fn wide(value: &str) -> Vec<u16> {
     OsStr::new(value).encode_wide().chain(Some(0)).collect()
+}
+
+fn set_status_text(status: isize, text: &str, visible: bool) {
+    let text = wide(text);
+    unsafe {
+        let hwnd = HWND(status as *mut _);
+        let _ = SetWindowTextW(hwnd, PCWSTR(text.as_ptr()));
+        let _ = ShowWindow(hwnd, if visible { SW_SHOW } else { SW_HIDE });
+    }
 }
 
 fn localized(key: &str) -> String {

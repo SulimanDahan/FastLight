@@ -2,6 +2,8 @@
   "window_title": "Fast Light - Recherche instantanée de fichiers",
   "search_hint": "Rechercher des fichiers",
   "searching": "Indexation des volumes NTFS...",
+  "searching_query": "Recherche en cours...",
+  "no_results": "Aucun fichier correspondant trouvé",
   "results": "Résultats",
   "file_name": "Nom",
   "file_path": "Chemin",

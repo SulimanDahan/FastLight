@@ -2,6 +2,8 @@
   "window_title": "Fast Light - Search Files Instantly",
   "search_hint": "Search files",
   "searching": "Indexing NTFS volumes...",
+  "searching_query": "Searching...",
+  "no_results": "No matching files found",
   "results": "Results",
   "file_name": "Name",
   "file_path": "Path",

@@ -2,6 +2,8 @@
   "window_title": "Fast Light - Dateien sofort suchen",
   "search_hint": "Dateien suchen",
   "searching": "NTFS-Laufwerke werden indiziert...",
+  "searching_query": "Suche läuft...",
+  "no_results": "Keine passenden Dateien gefunden",
   "results": "Ergebnisse",
   "file_name": "Name",
   "file_path": "Pfad",

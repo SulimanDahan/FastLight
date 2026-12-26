@@ -1,3 +1,8 @@
+//! Fast Light entry point.
+//!
+//! The binary dispatches to a native Win32 application on Windows and emits
+//! a clear unsupported-platform message for other targets.
+
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #![cfg_attr(not(windows), allow(dead_code))]
 
@@ -12,6 +17,7 @@ mod search;
 #[cfg(windows)]
 mod ui;
 #[cfg(windows)]
+/// Starts the native application or exits with a Win32 error dialog.
 fn main() {
     if let Err(error) = ui::run() {
         eprintln!("Fast Light could not start: {error}");
@@ -21,6 +27,7 @@ fn main() {
 }
 
 #[cfg(windows)]
+/// Shows a modal startup error after the application fails before its main window opens.
 fn show_startup_error(message: &str) {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
@@ -46,6 +53,7 @@ fn show_startup_error(message: &str) {
 }
 
 #[cfg(not(windows))]
+/// Prints the native-Windows requirement for unsupported build targets.
 fn main() {
     eprintln!("Fast Light is a native Windows application. Build it on Windows for x86_64-pc-windows-msvc.");
 }

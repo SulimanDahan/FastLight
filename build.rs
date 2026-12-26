@@ -1,3 +1,5 @@
+//! Build script for locale copying and Windows resource embedding.
+
 fn main() {
     copy_locales();
 

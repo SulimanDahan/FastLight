@@ -1,6 +1,13 @@
+//! Persistent application settings.
+//!
+//! Configuration is stored as a small flat JSON object under FastLight in
+//! `%APPDATA%`. Keeping parsing manual avoids runtime JSON dependencies while
+//! preserving the documented file format.
+
 use std::{fs, io, path::PathBuf};
 
 #[derive(Clone, Debug)]
+/// User preferences persisted in `%APPDATA%\FastLight\config.json`.
 pub struct Config {
     pub language: String,
     pub follow_system_language: bool,
@@ -10,6 +17,7 @@ pub struct Config {
 }
 
 impl Default for Config {
+    /// Returns settings used when no configuration file exists.
     fn default() -> Self {
         Self {
             language: String::new(),
@@ -22,6 +30,7 @@ impl Default for Config {
 }
 
 impl Config {
+    /// Resolves the configuration directory and creates it when necessary.
     fn path() -> io::Result<PathBuf> {
         let base = std::env::var_os("APPDATA")
             .map(PathBuf::from)
@@ -31,6 +40,7 @@ impl Config {
         Ok(directory.join("config.json"))
     }
 
+    /// Loads persisted settings, falling back to defaults for a missing file or missing keys.
     pub fn load() -> io::Result<Self> {
         let path = Self::path()?;
         let text = match fs::read_to_string(path) {
@@ -47,6 +57,7 @@ impl Config {
         })
     }
 
+    /// Serializes the settings to the Fast Light configuration file.
     pub fn save(&self) -> io::Result<()> {
         let path = Self::path()?;
         let language = escape_json(&self.language);
@@ -59,6 +70,7 @@ impl Config {
     }
 }
 
+/// Reads a JSON string value for a known flat key.
 fn json_string(source: &str, key: &str) -> Option<String> {
     let key = format!("\"{key}\"");
     let mut rest = source.get(source.find(&key)? + key.len()..)?.trim_start();
@@ -82,6 +94,7 @@ fn json_string(source: &str, key: &str) -> Option<String> {
     None
 }
 
+/// Reads a JSON boolean value for a known flat key.
 fn json_bool(source: &str, key: &str) -> Option<bool> {
     let key = format!("\"{key}\"");
     let mut rest = source.get(source.find(&key)? + key.len()..)?.trim_start();
@@ -95,6 +108,7 @@ fn json_bool(source: &str, key: &str) -> Option<bool> {
     }
 }
 
+/// Escapes a string for inclusion in the hand-written flat JSON document.
 fn escape_json(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for ch in value.chars() {
