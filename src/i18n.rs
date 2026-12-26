@@ -5,6 +5,7 @@
 //! platform-specific runtime component.
 
 use std::{collections::HashMap, fs, io, path::PathBuf};
+#[cfg(windows)]
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
 
 /// A loaded locale and its localized flat-string table.
@@ -32,27 +33,56 @@ impl Locale {
 
     /// Maps the Windows user-interface language identifier to a supported locale code.
     pub fn system_code() -> &'static str {
-        let language = unsafe { GetUserDefaultUILanguage() };
-        match language & 0x03ff {
-            0x01 => "ar",
-            0x04 => "zh",
-            0x07 => "de",
-            0x0a => "es",
-            0x0c => "fr",
-            0x11 => "ja",
-            0x12 => "ko",
-            0x19 => "ru",
-            0x1f => "tr",
-            0x20 => "ur",
-            0x39 => "hi",
-            0x29 => "fa",
-            _ => "en",
+        #[cfg(windows)]
+        {
+            return Self::locale_code(unsafe { GetUserDefaultUILanguage() });
+        }
+        #[cfg(not(windows))]
+        {
+            "en"
+        }
+    }
+
+    /// Maps the Windows user-interface language identifier to a supported locale code.
+    fn locale_code(language: u16) -> &'static str {
+        match language {
+            0x0404 | 0x0c04 | 0x1404 | 0x7c04 => "zh-TW",
+            _ => match language & 0x03ff {
+                0x01 => "ar",
+                0x04 => "zh",
+                0x07 => "de",
+                0x0a => "es",
+                0x0c => "fr",
+                0x11 => "ja",
+                0x12 => "ko",
+                0x19 => "ru",
+                0x1f => "tr",
+                0x20 => "ur",
+                0x39 => "hi",
+                0x29 => "fa",
+                _ => "en",
+            },
         }
     }
 
     /// Reports whether this locale uses right-to-left layout.
     pub fn is_rtl(&self) -> bool {
         matches!(self.code.as_str(), "ar" | "fa" | "ur" | "he")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Locale;
+
+    #[test]
+    fn maps_east_asian_windows_languages_to_available_locales() {
+        assert_eq!(Locale::locale_code(0x0411), "ja");
+        assert_eq!(Locale::locale_code(0x0412), "ko");
+        assert_eq!(Locale::locale_code(0x0804), "zh");
+        assert_eq!(Locale::locale_code(0x1004), "zh");
+        assert_eq!(Locale::locale_code(0x0404), "zh-TW");
+        assert_eq!(Locale::locale_code(0x0c04), "zh-TW");
     }
 }
 

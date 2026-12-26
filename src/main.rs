@@ -10,7 +10,6 @@
 mod background;
 mod config;
 mod hotkey;
-#[cfg(windows)]
 mod i18n;
 mod indexer;
 #[cfg(windows)]

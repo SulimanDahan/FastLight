@@ -292,6 +292,15 @@ mod tests {
     }
 
     #[test]
+    fn japanese_and_korean_names_are_searchable() {
+        let mut index = SearchIndex::default();
+        index.replace(vec![entry("ファイル検索.txt"), entry("문서검색.txt")]);
+        assert_eq!(index.results("ファイル", 10).len(), 1);
+        assert_eq!(index.results("문서검", 10).len(), 1);
+        assert_eq!(index.results("검색", 10).len(), 1);
+    }
+
+    #[test]
     fn wildcard_search_matches_file_names() {
         let mut index = SearchIndex::default();
         index.replace(vec![entry("report.pdf"), entry("report.txt")]);

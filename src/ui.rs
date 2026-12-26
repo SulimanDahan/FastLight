@@ -769,7 +769,7 @@ fn append_menu_text(
     unsafe { AppendMenuW(menu, flags, id, PCWSTR(label.as_ptr())) }
 }
 
-const LANGUAGES: [(&str, &str); 11] = [
+const LANGUAGES: [(&str, &str); 14] = [
     ("ar", "العربية"),
     ("de", "Deutsch"),
     ("en", "English"),
@@ -777,10 +777,13 @@ const LANGUAGES: [(&str, &str); 11] = [
     ("fa", "فارسی"),
     ("fr", "Français"),
     ("hi", "हिन्दी"),
+    ("ja", "日本語"),
+    ("ko", "한국어"),
     ("ru", "Русский"),
     ("tr", "Türkçe"),
     ("ur", "اردو"),
-    ("zh", "中文"),
+    ("zh", "简体中文"),
+    ("zh-TW", "繁體中文"),
 ];
 
 fn handle_settings_command(hwnd: HWND, command_id: usize) {

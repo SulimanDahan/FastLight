@@ -87,7 +87,7 @@ On a non-Windows host, `cargo test` still validates index/search unit tests wher
 - The window has no menu bar. Settings are available from the notification-area icon; they change the interface language or follow Windows, toggle launch at sign-in and minimized startup, and choose whether closing the window keeps Fast Light in the background or exits completely. Changes are saved in `%APPDATA%\FastLight\config.json`.
 - Appearance can follow the Windows app theme or be forced to light or dark. Window surfaces use the Windows accent color, rounded Windows 11 corners, and refresh when system colors change; the native controls preserve familiar Windows interaction patterns.
 - Windows startup integration is enabled by default and launches Fast Light hidden in the notification area. The `startWithWindows` and `startMinimizedToTray` values in `%APPDATA%\FastLight\config.json` control this behavior. Because the app requests administrator privileges, Windows may require UAC confirmation at sign-in; if elevation is canceled or blocked, it cannot create a tray icon.
-- UTF-8 external locale resources for Arabic, English, French, German, Spanish, Chinese, Russian, Turkish, Persian, Urdu, and Hindi. The Windows UI language selects the initial locale; RTL window layout is enabled for Arabic, Persian, and Urdu.
+- UTF-8 external locale resources for Arabic, English, French, German, Spanish, Hindi, Japanese, Korean, Russian, Turkish, Persian, Urdu, Simplified Chinese, and Traditional Chinese. The Windows UI language selects the initial locale; RTL window layout is enabled for Arabic, Persian, and Urdu.
 - Double-click a result to open the indexed path.
 
 ## Limitations

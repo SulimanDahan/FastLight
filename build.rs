@@ -28,7 +28,7 @@ fn copy_locales() {
     }
 
     for locale in [
-        "ar", "de", "en", "es", "fa", "fr", "hi", "ru", "tr", "ur", "zh",
+        "ar", "de", "en", "es", "fa", "fr", "hi", "ja", "ko", "ru", "tr", "ur", "zh", "zh-TW",
     ] {
         let source = manifest_dir.join("locales").join(format!("{locale}.json"));
         let destination = locale_output.join(format!("{locale}.json"));
